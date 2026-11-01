@@ -1,0 +1,1223 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="ブラウザで使える表計算ツール。Excelファイルの読み込みと保存ができます。">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>マス目帳</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+<style>
+/* Layout: one-screen ledger — header, toolbar, formula bar, grid filling the rest, sheet tabs + status at the foot */
+:root{
+  --bg:#F3F7F6; --paper:#FFFFFF; --line:#DCE6E3; --line-strong:#BCCDC8;
+  --ink:#1C2826; --muted:#5D6E6A; --head:#EAF1EF;
+  --accent:#1F6B5A; --accent-soft:rgba(31,107,90,.12); --accent-ink:#FFFFFF;
+  --sel:rgba(31,107,90,.11); --warn:#B3261E; --shadow:0 6px 24px rgba(20,40,35,.14);
+  --f-ui:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic UI","Meiryo",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0F1514; --paper:#151D1B; --line:#25312E; --line-strong:#374B46;
+  --ink:#DCE7E3; --muted:#8FA39D; --head:#1A2421;
+  --accent:#5DC3A5; --accent-soft:rgba(93,195,165,.16); --accent-ink:#0C1915;
+  --sel:rgba(93,195,165,.14); --warn:#FF8A80; --shadow:0 6px 24px rgba(0,0,0,.5); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F1514; --paper:#151D1B; --line:#25312E; --line-strong:#374B46;
+  --ink:#DCE7E3; --muted:#8FA39D; --head:#1A2421;
+  --accent:#5DC3A5; --accent-soft:rgba(93,195,165,.16); --accent-ink:#0C1915;
+  --sel:rgba(93,195,165,.14); --warn:#FF8A80; --shadow:0 6px 24px rgba(0,0,0,.5); color-scheme:dark}
+
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-ui);font-size:14px;overflow:hidden}
+.app{height:100%;display:flex;flex-direction:column;gap:8px;padding-block:10px 8px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));box-sizing:border-box}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* header */
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto;min-width:0}
+.brand svg{flex:none}
+.brand h1{font-size:18px;font-weight:700;margin:0;letter-spacing:.04em}
+.brand small{color:var(--muted);font-size:12px}
+.file{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.fname{display:flex;align-items:center;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper);height:34px;padding:0 4px 0 10px}
+.fname input{border:0;background:transparent;width:150px;outline:none;font-size:13px}
+.btn{height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--line-strong);background:var(--paper);font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{background:var(--head)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.primary:hover{filter:brightness(1.08)}
+
+/* toolbar */
+.tb{display:flex;align-items:center;gap:2px;overflow-x:auto;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:4px;scrollbar-width:thin}
+.tb .sep{width:1px;height:20px;background:var(--line);margin:0 6px;flex:none}
+.tbtn{flex:none;height:32px;min-width:32px;padding:0 9px;border-radius:6px;border:1px solid transparent;background:transparent;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:13px;white-space:nowrap}
+.tbtn:hover{background:var(--head)}
+.tbtn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-soft)}
+.tbtn:disabled{opacity:.4;cursor:default}
+.tbtn .bar{display:block;width:16px;height:3px;border-radius:2px;margin-top:1px}
+.tbtn .stack{display:flex;flex-direction:column;align-items:center;line-height:1}
+.tbtn.sum{font-weight:700;color:var(--accent)}
+
+/* banner */
+.banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--accent-soft);border-radius:10px;padding:8px 12px;font-size:13px}
+.banner p{margin:0;flex:1;min-width:200px}
+.banner .btn{height:30px;font-size:13px}
+.x{border:0;background:transparent;width:28px;height:28px;border-radius:6px;color:var(--muted)}
+.x:hover{background:var(--head)}
+
+/* formula bar */
+.fxbar{display:flex;align-items:stretch;height:34px;background:var(--paper);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#addr{flex:none;width:72px;display:flex;align-items:center;justify-content:center;font-family:var(--f-mono);font-size:13px;border-right:1px solid var(--line);color:var(--muted)}
+.fxl{flex:none;width:34px;display:flex;align-items:center;justify-content:center;font-family:var(--f-mono);font-style:italic;color:var(--accent);border-right:1px solid var(--line);font-size:13px}
+#fx{flex:1;min-width:0;border:0;outline:none;background:transparent;padding:0 10px;font-size:14px}
+
+/* grid */
+.wrap{flex:1;min-height:0;overflow:auto;position:relative;background:var(--paper);border:1px solid var(--line);border-radius:10px;overscroll-behavior:contain}
+#grid{border-collapse:separate;border-spacing:0;table-layout:fixed;position:relative;width:max-content}
+#grid td{height:26px;padding:0 6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:clip;font-variant-numeric:tabular-nums;cursor:cell;user-select:none;-webkit-user-select:none;box-sizing:border-box;max-width:0}
+#grid td.n{text-align:right}
+#grid td.e{color:var(--warn);text-align:center;font-family:var(--f-mono);font-size:12px}
+#grid td.sel{box-shadow:inset 0 0 0 9999px var(--sel)}
+#grid td.act{outline:2px solid var(--accent);outline-offset:-2px}
+#grid th{background:var(--head);font-family:var(--f-mono);font-weight:500;font-size:12px;color:var(--muted);user-select:none;-webkit-user-select:none;box-sizing:border-box}
+#grid thead th{position:sticky;top:0;z-index:2;height:24px;border-right:1px solid var(--line-strong);border-bottom:1px solid var(--line-strong);cursor:pointer}
+#grid th.rh{position:sticky;left:0;z-index:1;border-right:1px solid var(--line-strong);border-bottom:1px solid var(--line);cursor:pointer;text-align:center}
+#grid th.corner{left:0;z-index:3;cursor:default}
+#grid th.hl{background:var(--accent-soft);color:var(--accent)}
+.rz{position:absolute;top:0;right:-4px;width:8px;height:100%;cursor:col-resize;z-index:2}
+#grid thead th{position:sticky}
+#grid thead th .lab{pointer-events:none}
+.more{position:sticky;left:0;display:block;margin:10px 0 14px 54px;height:30px;padding:0 12px;border-radius:8px;border:1px dashed var(--line-strong);background:transparent;color:var(--muted);font-size:13px}
+.more:hover{color:var(--accent);border-color:var(--accent)}
+
+#ed{position:absolute;z-index:4;box-sizing:border-box;border:2px solid var(--accent);background:var(--paper);color:var(--ink);padding:0 5px;font-size:14px;outline:none;opacity:0;pointer-events:none;caret-color:var(--accent);border-radius:0}
+#ed.on{opacity:1;pointer-events:auto;box-shadow:var(--shadow)}
+
+/* foot */
+.foot{display:flex;align-items:center;gap:10px;min-height:34px;flex-wrap:wrap}
+.tabs{display:flex;align-items:center;gap:4px;overflow-x:auto;min-width:0;flex:1 1 220px;scrollbar-width:thin}
+.tab{flex:none;height:30px;padding:0 12px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.tab:hover{background:var(--head)}
+.tab.on{background:var(--paper);border-color:var(--line-strong);color:var(--ink);font-weight:500}
+.tab .del{font-size:12px;color:var(--muted);border-radius:4px;padding:0 3px}
+.tab .del:hover{color:var(--warn)}
+.tab .del.armed{color:var(--warn);font-weight:700}
+.tab input{width:110px;border:1px solid var(--accent);border-radius:4px;background:var(--paper);padding:0 4px;height:22px;font-size:13px}
+.addsheet{flex:none;width:30px;height:30px;border-radius:8px;border:1px dashed var(--line-strong);background:transparent;color:var(--muted);font-size:16px}
+.addsheet:hover{color:var(--accent);border-color:var(--accent)}
+.status{display:flex;gap:14px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.status b{color:var(--ink);font-family:var(--f-mono);font-weight:500;font-size:12.5px;margin-left:4px}
+.status .priv{display:inline-flex;align-items:center;gap:5px}
+
+/* popovers */
+.pop{position:fixed;z-index:20;background:var(--paper);border:1px solid var(--line-strong);border-radius:10px;box-shadow:var(--shadow);padding:10px}
+.sw{display:grid;grid-template-columns:repeat(4,30px);gap:6px}
+.sw button{width:30px;height:30px;border-radius:6px;border:1px solid var(--line-strong);display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted)}
+.sw button:hover{outline:2px solid var(--accent);outline-offset:1px}
+.help{width:min(380px,calc(100vw - 32px));max-height:min(70vh,520px);overflow:auto;font-size:13px;line-height:1.7}
+.help h3{font-size:14px;margin:4px 0 8px}
+.help dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 12px}
+.help dt{font-family:var(--f-mono);font-size:12.5px;color:var(--accent);white-space:nowrap}
+.help dd{margin:0;color:var(--ink)}
+.help ul{margin:0 0 10px;padding-left:1.2em}
+.help .note{color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:8px;margin:0}
+
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:10px;font-size:13px;box-shadow:var(--shadow);max-width:calc(100vw - 40px);transition:opacity .2s}
+.drop{position:fixed;inset:0;z-index:40;background:color-mix(in srgb,var(--bg) 85%,transparent);display:flex;align-items:center;justify-content:center}
+.drop div{border:2px dashed var(--accent);border-radius:16px;padding:40px 48px;font-size:16px;font-weight:500;color:var(--accent);background:var(--paper)}
+
+@media (max-width:640px){
+  .brand small{display:none}
+  .fname input{width:110px}
+  .file{width:100%}
+  .file .fname{flex:1}
+  .file .fname input{width:100%}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+        <rect x="1" y="1" width="24" height="24" rx="5" fill="none" stroke="var(--accent)" stroke-width="2"/>
+        <path d="M9.3 1v24M16.7 1v24M1 9.3h24M1 16.7h24" stroke="var(--accent)" stroke-width="1.2" opacity=".55"/>
+        <rect x="9.9" y="9.9" width="6.2" height="6.2" fill="var(--accent)"/>
+      </svg>
+      <h1>マス目帳</h1>
+      <small>ブラウザで使える表計算</small>
+    </div>
+    <div class="file">
+      <label class="fname" title="保存するときのファイル名"><input id="fname" value="マス目帳.xlsx" aria-label="ファイル名"></label>
+      <button class="btn" id="openBtn" type="button">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5V12a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1H8L6.5 3.5H3A1 1 0 0 0 2 4.5Z" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+        ファイルを開く</button>
+      <button class="btn primary" id="saveBtn" type="button">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 12.5h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Excelで保存</button>
+      <input type="file" id="fileIn" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.xls" hidden>
+    </div>
+  </header>
+
+  <div class="tb" id="tb" role="toolbar" aria-label="編集">
+    <button class="tbtn" data-act="undo" title="元に戻す（Ctrl+Z）"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M5.5 4 2.5 7l3 3M3 7h7a3.5 3.5 0 0 1 0 7H8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>戻す</button>
+    <button class="tbtn" data-act="redo" title="やり直し（Ctrl+Y）"><svg width="16" height="16" viewBox="0 0 16 16"><path d="m10.5 4 3 3-3 3M13 7H6a3.5 3.5 0 0 0 0 7h2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <span class="sep"></span>
+    <button class="tbtn" data-act="bold" id="bBold" title="太字（Ctrl+B）" aria-pressed="false"><b style="font-family:Georgia,serif;font-size:15px">B</b></button>
+    <button class="tbtn" data-act="italic" id="bItal" title="斜体（Ctrl+I）" aria-pressed="false"><i style="font-family:Georgia,serif;font-size:15px">I</i></button>
+    <button class="tbtn" data-act="fc" title="文字の色"><span class="stack"><span style="font-weight:700">A</span><span class="bar" id="fcBar" style="background:#C62828"></span></span></button>
+    <button class="tbtn" data-act="bg" title="塗りつぶし"><span class="stack"><svg width="16" height="14" viewBox="0 0 16 14"><path d="M3 7 7.5 2.5 12 7l-4.5 4.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M13.5 9.5c0 1-.7 1.6-1.2 1.6s-1.2-.6-1.2-1.6.9-2 1.2-2.4c.3.4 1.2 1.4 1.2 2.4Z" fill="currentColor"/></svg><span class="bar" id="bgBar" style="background:#FFE9A8"></span></span></button>
+    <span class="sep"></span>
+    <button class="tbtn" data-act="al-left" id="alL" title="左にそろえる" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 4h12M2 8h8M2 12h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+    <button class="tbtn" data-act="al-center" id="alC" title="中央にそろえる" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 4h12M4 8h8M3 12h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+    <button class="tbtn" data-act="al-right" id="alR" title="右にそろえる" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 4h12M6 8h8M3 12h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+    <span class="sep"></span>
+    <button class="tbtn" data-act="yen" id="fYen" title="円で表示" aria-pressed="false">¥</button>
+    <button class="tbtn" data-act="grp" id="fGrp" title="3桁ごとにカンマ" aria-pressed="false">1,000</button>
+    <button class="tbtn" data-act="pct" id="fPct" title="パーセントで表示" aria-pressed="false">%</button>
+    <button class="tbtn" data-act="dec+" title="小数の桁を増やす">.0+</button>
+    <button class="tbtn" data-act="dec-" title="小数の桁を減らす">.0−</button>
+    <span class="sep"></span>
+    <button class="tbtn sum" data-act="sum" title="上（または左）の数字を合計">Σ 合計</button>
+    <button class="tbtn" data-act="sort-asc" title="選んだ列で小さい順に並べる">小さい順</button>
+    <button class="tbtn" data-act="sort-desc" title="選んだ列で大きい順に並べる">大きい順</button>
+    <span class="sep"></span>
+    <button class="tbtn" data-act="row-ins" title="選んだ行の上に行を入れる">行を挿入</button>
+    <button class="tbtn" data-act="row-del" title="選んだ行を削除">行を削除</button>
+    <button class="tbtn" data-act="col-ins" title="選んだ列の左に列を入れる">列を挿入</button>
+    <button class="tbtn" data-act="col-del" title="選んだ列を削除">列を削除</button>
+    <span class="sep"></span>
+    <button class="tbtn" data-act="help" title="数式の使い方">？ 使い方</button>
+  </div>
+
+  <div class="banner" id="banner">
+    <p>いまはサンプルの表（出費メモの例）が入っています。数字を書き換えると、合計や割合も自動で変わります。</p>
+    <button class="btn" id="blankBtn" type="button">まっさらにする</button>
+    <button class="x" id="bannerX" type="button" aria-label="閉じる">✕</button>
+  </div>
+
+  <div class="fxbar">
+    <span id="addr">A1</span>
+    <span class="fxl">fx</span>
+    <input id="fx" autocomplete="off" spellcheck="false" aria-label="セルの中身">
+  </div>
+
+  <div class="wrap" id="wrap">
+    <table id="grid"></table>
+    <button class="more" id="moreRows" type="button">＋ 20行ふやす</button>
+    <input id="ed" autocomplete="off" spellcheck="false" aria-label="セルの入力">
+  </div>
+
+  <footer class="foot">
+    <div class="tabs" id="tabs"></div>
+    <div class="status" id="status"></div>
+  </footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script>
+(function(){
+"use strict";
+const $=s=>document.querySelector(s);
+const ROWS0=60, COLS0=15, RHW=46, DEFW=96;
+const coarse=matchMedia('(pointer: coarse)').matches;
+
+/* ---------- helpers ---------- */
+function colName(c){let s='';c++;while(c>0){const m=(c-1)%26;s=String.fromCharCode(65+m)+s;c=Math.floor((c-1)/26)}return s}
+function colIndex(s){let n=0;for(const ch of s.toUpperCase())n=n*26+(ch.charCodeAt(0)-64);return n-1}
+const key=(r,c)=>r+','+c;
+const addr=(r,c)=>colName(c)+(r+1);
+function toHalf(s){return s.replace(/[！-～]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/　/g,' ')}
+function unq(s){s=s.replace(/!$/,'');return s[0]==="'"?s.slice(1,-1).replace(/''/g,"'"):s}
+function quoteSheet(n){return /^[A-Za-z_぀-ヿ㐀-鿿][\w぀-ヿ㐀-鿿]*$/.test(n)&&!/^[A-Za-z]{1,3}\d+$/.test(n)?n+'!':"'"+n.replace(/'/g,"''")+"'!"}
+function newSheet(name){return {name,rows:ROWS0,cols:COLS0,cells:{},colW:{}}}
+function pad(n){return String(n).padStart(2,'0')}
+
+/* ---------- state ---------- */
+let book, undoStack=[], redoStack=[];
+let act={r:0,c:0}, ext={r:0,c:0};
+const sheet=()=>book.sheets[book.active];
+const rng=()=>({r1:Math.min(act.r,ext.r),r2:Math.max(act.r,ext.r),c1:Math.min(act.c,ext.c),c2:Math.max(act.c,ext.c)});
+const getCell=(r,c,sh=sheet())=>sh.cells[key(r,c)];
+
+/* ---------- literal parsing / formatting ---------- */
+function parseLiteral(s){
+  if(s==null)return null;
+  const t=toHalf(String(s)).trim();
+  if(t==='')return null;
+  const m=t.match(/^([-+]?)[¥$]?\s*([\d,]*\.?\d+(?:[eE][-+]?\d+)?)(%?)$/);
+  if(m&&(/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(m[2])||/^\d*\.?\d+([eE][-+]?\d+)?$/.test(m[2]))){
+    let n=parseFloat(m[2].replace(/,/g,''));if(m[1]==='-')n=-n;if(m[3])n/=100;return n}
+  if(/^true$/i.test(t))return true;
+  if(/^false$/i.test(t))return false;
+  return String(s);
+}
+function genNum(v){
+  if(!isFinite(v))return '#NUM!';
+  if(v!==0&&(Math.abs(v)>=1e15||Math.abs(v)<1e-9))return v.toExponential(4);
+  return String(parseFloat(v.toPrecision(11)));
+}
+function parseFmt(f){
+  if(!f||/^general$/i.test(f))return null;
+  const first=f.split(';')[0];
+  const bare=first.replace(/"[^"]*"|\\./g,'');
+  const symM=first.match(/"([¥￥$€])"|\[\$([^-\]]+)|([¥￥$€])|\\([¥￥])/);
+  const dm=bare.match(/\.([0#]+)/);
+  return {sym:symM?(symM[1]||symM[2]||symM[3]||symM[4]||'').replace('￥','¥'):'',grp:bare.includes(','),pct:bare.includes('%'),d:dm?dm[1].length:0,dmin:dm?dm[1].replace(/#/g,'').length:0,date:/[ymd]/i.test(bare)&&!/[0#]/.test(bare),bare};
+}
+function buildFmt(o){return (o.sym?`"${o.sym}"`:'')+(o.grp?'#,##0':'0')+(o.d?'.'+'0'.repeat(o.d):'')+(o.pct?'%':'')}
+function serialToDate(v){const d=new Date(Date.UTC(1899,11,30)+Math.round(v*86400000));return d.getUTCFullYear()+'/'+(d.getUTCMonth()+1)+'/'+d.getUTCDate()}
+function fmtNum(v,f){
+  const o=parseFmt(f);
+  if(!o)return genNum(v);
+  if(o.date)return serialToDate(v);
+  const x=o.pct?v*100:v;
+  const s=Math.abs(x).toLocaleString('en-US',{minimumFractionDigits:o.dmin,maximumFractionDigits:o.d,useGrouping:o.grp});
+  const neg=x<0&&parseFloat(s.replace(/,/g,''))!==0;
+  return (neg?'-':'')+o.sym+s+(o.pct?'%':'');
+}
+function display(v,f){
+  if(v==null)return '';
+  if(isE(v))return v.err;
+  if(typeof v==='boolean')return v?'TRUE':'FALSE';
+  if(typeof v==='number')return fmtNum(v,f);
+  return String(v);
+}
+
+/* ---------- formula engine ---------- */
+const E=s=>({err:s});
+const isE=v=>v!==null&&typeof v==='object'&&'err' in v;
+const SC=`[^\\s!'"(),+\\-*/&:;<>=^%{}\\[\\]]`;
+const SHEET=`(?:'(?:[^']|'')+'|${SC}+?)!`;
+const REFG=new RegExp(`(?<!${SC})(${SHEET})?(\\$?)([A-Za-z]{1,3})(\\$?)(\\d+)(?::(\\$?)([A-Za-z]{1,3})(\\$?)(\\d+))?(?![A-Za-z0-9_(])`,'g');
+const REF1=new RegExp(`^(${SHEET})?(\\$?)([A-Za-z]{1,3})(\\$?)(\\d+)(?![A-Za-z0-9_(])`);
+
+function tokenize(s){
+  const t=[];let i=0;
+  while(i<s.length){
+    const ch=s[i];
+    if(/\s/.test(ch)){i++;continue}
+    if(ch==='"'){let j=i+1,str='';for(;;){if(j>=s.length)throw 'syntax';if(s[j]==='"'){if(s[j+1]==='"'){str+='"';j+=2;continue}break}str+=s[j++]}t.push({t:'str',v:str});i=j+1;continue}
+    const rest=s.slice(i);let m;
+    if((m=rest.match(/^(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?/))){t.push({t:'num',v:parseFloat(m[0])});i+=m[0].length;continue}
+    if((m=rest.match(/^[A-Za-z_][A-Za-z0-9_.]*(?=\s*\()/))){t.push({t:'fn',v:m[0].toUpperCase().replace(/^_XLFN\./,'')});i+=m[0].length;continue}
+    if((m=rest.match(REF1))){t.push({t:'ref',sheet:m[1]?unq(m[1]):null,ca:!!m[2],c:colIndex(m[3]),ra:!!m[4],r:parseInt(m[5],10)-1});i+=m[0].length;continue}
+    if((m=rest.match(/^(TRUE|FALSE)(?![A-Za-z0-9_])/i))){t.push({t:'bool',v:m[1].toUpperCase()==='TRUE'});i+=m[0].length;continue}
+    if((m=rest.match(/^(<=|>=|<>|[-+*/^&=<>%(),:])/))){t.push({t:'op',v:m[0]});i+=m[0].length;continue}
+    throw 'name';
+  }
+  return t;
+}
+function parse(src){
+  const k=tokenize(src);let p=0;
+  const isOp=v=>k[p]&&k[p].t==='op'&&k[p].v===v;
+  const CMP=['=','<>','<','>','<=','>='];
+  function expr(){let l=cat();while(k[p]&&k[p].t==='op'&&CMP.includes(k[p].v)){const o=k[p++].v;l={k:'bin',o,l,r:cat()}}return l}
+  function cat(){let l=add();while(isOp('&')){p++;l={k:'bin',o:'&',l,r:add()}}return l}
+  function add(){let l=mul();while(isOp('+')||isOp('-')){const o=k[p++].v;l={k:'bin',o,l,r:mul()}}return l}
+  function mul(){let l=pw();while(isOp('*')||isOp('/')){const o=k[p++].v;l={k:'bin',o,l,r:pw()}}return l}
+  function pw(){let l=un();while(isOp('^')){p++;l={k:'bin',o:'^',l,r:un()}}return l}
+  function un(){if(isOp('-')){p++;return {k:'neg',e:un()}}if(isOp('+')){p++;return un()}return post()}
+  function post(){let e=prim();while(isOp('%')){p++;e={k:'pct',e}}return e}
+  function prim(){
+    const t=k[p];if(!t)throw 'syntax';
+    if(t.t==='num'||t.t==='str'||t.t==='bool'){p++;return {k:'lit',v:t.v}}
+    if(t.t==='ref'){p++;if(isOp(':')){p++;const u=k[p];if(!u||u.t!=='ref')throw 'syntax';p++;return {k:'range',a:t,b:u}}return {k:'ref',a:t}}
+    if(t.t==='fn'){p++;if(!isOp('('))throw 'syntax';p++;const args=[];
+      if(!isOp(')')){for(;;){if(isOp(',')||isOp(')'))args.push({k:'lit',v:null});else args.push(expr());if(isOp(',')){p++;continue}break}}
+      if(!isOp(')'))throw 'syntax';p++;return {k:'fn',n:t.v,args}}
+    if(isOp('(')){p++;const e=expr();if(!isOp(')'))throw 'syntax';p++;return e}
+    throw 'syntax';
+  }
+  const e=expr();if(p<k.length)throw 'syntax';return e;
+}
+
+let vcache=new Map();const computing=new Set();const astCache=new Map();
+function sheetIdx(name,ctx){if(name==null)return ctx;const n=name.toLowerCase();return book.sheets.findIndex(s=>s.name.toLowerCase()===n)}
+function getVal(si,r,c){
+  const sh=book.sheets[si];const cell=sh&&sh.cells[key(r,c)];
+  if(!cell||cell.raw==null||cell.raw==='')return null;
+  const raw=String(cell.raw);
+  if(raw[0]!=='='||raw.length<2)return parseLiteral(raw);
+  const k=si+':'+r+','+c;
+  if(vcache.has(k))return vcache.get(k);
+  if(computing.has(k))return E('#CIRC!');
+  computing.add(k);
+  let v;
+  try{
+    let ast=astCache.get(raw);
+    if(!ast){try{ast=parse(raw.slice(1))}catch(e){ast={k:'err',v:e==='name'?'#NAME?':'#ERROR!'}}astCache.set(raw,ast)}
+    v=ev(ast,si);
+    if(v&&v.range)v=v.vals.length===1&&v.vals[0].length===1?v.vals[0][0]:E('#VALUE!');
+    if(v===null)v=0;
+  }catch(e){v=E('#VALUE!')}
+  if(isE(v)&&v.err==='#NAME?'&&cell.cr!==undefined)v=cell.cr;
+  computing.delete(k);vcache.set(k,v);return v;
+}
+function scal(v){if(v&&v.range)return v.vals.length===1&&v.vals[0].length===1?v.vals[0][0]:E('#VALUE!');return v}
+function num(v){v=scal(v);if(v===null||v==='')return 0;if(typeof v==='number')return v;if(typeof v==='boolean')return +v;if(isE(v))return v;const p=parseLiteral(v);return typeof p==='number'?p:E('#VALUE!')}
+function str(v){v=scal(v);if(v===null)return '';if(typeof v==='boolean')return v?'TRUE':'FALSE';if(typeof v==='number')return genNum(v);return String(v)}
+function truthy(v){v=scal(v);if(isE(v))return v;if(typeof v==='string'){if(/^true$/i.test(v))return true;if(/^false$/i.test(v))return false;return E('#VALUE!')}return !!num(v)}
+function rank(x){return typeof x==='number'?0:typeof x==='string'?1:2}
+function cmpv(a,b){
+  if(a===null)a=typeof b==='string'?'':typeof b==='boolean'?false:0;
+  if(b===null)b=typeof a==='string'?'':typeof a==='boolean'?false:0;
+  const ra=rank(a),rb=rank(b);if(ra!==rb)return ra-rb;
+  if(ra===1){const x=a.toLowerCase(),y=b.toLowerCase();return x<y?-1:x>y?1:0}
+  return a<b?-1:a>b?1:0;
+}
+function ev(n,si){
+  switch(n.k){
+    case 'err':return E(n.v);
+    case 'lit':return n.v;
+    case 'ref':{const s=sheetIdx(n.a.sheet,si);if(s<0)return E('#REF!');return getVal(s,n.a.r,n.a.c)}
+    case 'range':{const s=sheetIdx(n.a.sheet,si);if(s<0)return E('#REF!');
+      const r1=Math.min(n.a.r,n.b.r),r2=Math.max(n.a.r,n.b.r),c1=Math.min(n.a.c,n.b.c),c2=Math.max(n.a.c,n.b.c);
+      if((r2-r1+1)*(c2-c1+1)>200000)return E('#VALUE!');
+      const vals=[];for(let r=r1;r<=r2;r++){const row=[];for(let c=c1;c<=c2;c++)row.push(getVal(s,r,c));vals.push(row)}return {range:true,vals}}
+    case 'neg':{const v=num(ev(n.e,si));return isE(v)?v:-v}
+    case 'pct':{const v=num(ev(n.e,si));return isE(v)?v:v/100}
+    case 'bin':{
+      let a=scal(ev(n.l,si)),b=scal(ev(n.r,si));
+      if(isE(a))return a;if(isE(b))return b;
+      if(n.o==='&')return str(a)+str(b);
+      if(n.o==='='||n.o==='<>'||n.o==='<'||n.o==='>'||n.o==='<='||n.o==='>='){const c=cmpv(a,b);return {'=':c===0,'<>':c!==0,'<':c<0,'>':c>0,'<=':c<=0,'>=':c>=0}[n.o]}
+      a=num(a);b=num(b);if(isE(a))return a;if(isE(b))return b;
+      switch(n.o){case '+':return a+b;case '-':return a-b;case '*':return a*b;case '/':return b===0?E('#DIV/0!'):a/b;case '^':return Math.pow(a,b)}
+      return E('#VALUE!')}
+    case 'fn':{const f=FN[n.n];if(!f)return E('#NAME?');return f(n.args,si)}
+  }
+  return E('#ERROR!');
+}
+function collect(args,si,mode){
+  const out=[];
+  for(const a of args){
+    const v=ev(a,si);if(isE(v))return v;
+    if(v&&v.range){for(const row of v.vals)for(const x of row){if(isE(x))return x;
+      if(mode==='a'){if(x!==null&&x!=='')out.push(x)}else if(typeof x==='number')out.push(x)}}
+    else{if(v===null)continue;if(mode==='a'){out.push(v);continue}const n=num(v);if(isE(n)){if(mode==='count')continue;return n}out.push(n)}
+  }
+  return out;
+}
+function flat(v){if(v&&v.range){const o=[];for(const row of v.vals)for(const x of row)o.push(x);return o}return [v]}
+function makeCrit(c){
+  c=scal(c);
+  if(typeof c==='number'||typeof c==='boolean')return x=>x===c;
+  const s=c==null?'':String(c);
+  const m=s.match(/^(<=|>=|<>|<|>|=)?([\s\S]*)$/);const op=m[1]||'=',rest=m[2];
+  const nv=parseLiteral(rest);
+  if(typeof nv==='number'){return x=>{if(typeof x!=='number'){if(op==='<>')return true;return false}
+    return {'=':x===nv,'<>':x!==nv,'<':x<nv,'>':x>nv,'<=':x<=nv,'>=':x>=nv}[op]}}
+  const re=new RegExp('^'+rest.replace(/[.+^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*').replace(/\?/g,'.')+'$','i');
+  return x=>{const xs=x==null?'':String(x);const eq=re.test(xs);
+    if(op==='=')return rest===''?xs==='':eq;if(op==='<>')return !eq;
+    const c2=cmpv(xs.toLowerCase(),rest.toLowerCase());return {'<':c2<0,'>':c2>0,'<=':c2<=0,'>=':c2>=0}[op]}
+}
+function roundX(x,d,mode){const p=Math.pow(10,d);const a=Math.abs(x)*p;const r=mode==='up'?Math.ceil(a-1e-9):mode==='down'?Math.floor(a+1e-9):Math.round(a+1e-9);return Math.sign(x)*r/p}
+const FN={
+  SUM:(a,s)=>{const x=collect(a,s);return isE(x)?x:x.reduce((t,y)=>t+y,0)},
+  AVERAGE:(a,s)=>{const x=collect(a,s);if(isE(x))return x;return x.length?x.reduce((t,y)=>t+y,0)/x.length:E('#DIV/0!')},
+  MIN:(a,s)=>{const x=collect(a,s);return isE(x)?x:x.length?Math.min(...x):0},
+  MAX:(a,s)=>{const x=collect(a,s);return isE(x)?x:x.length?Math.max(...x):0},
+  COUNT:(a,s)=>{const x=collect(a,s,'count');return isE(x)?0:x.length},
+  COUNTA:(a,s)=>{const x=collect(a,s,'a');return isE(x)?x:x.length},
+  COUNTBLANK:(a,s)=>{let n=0;for(const x of flat(ev(a[0],s)))if(x===null||x==='')n++;return n},
+  PRODUCT:(a,s)=>{const x=collect(a,s);return isE(x)?x:x.reduce((t,y)=>t*y,1)},
+  MEDIAN:(a,s)=>{const x=collect(a,s);if(isE(x))return x;if(!x.length)return E('#NUM!');x.sort((p,q)=>p-q);const m=x.length>>1;return x.length%2?x[m]:(x[m-1]+x[m])/2},
+  ROUND:(a,s)=>{const x=num(ev(a[0],s)),d=a[1]?num(ev(a[1],s)):0;if(isE(x))return x;if(isE(d))return d;return roundX(x,Math.trunc(d))},
+  ROUNDUP:(a,s)=>{const x=num(ev(a[0],s)),d=a[1]?num(ev(a[1],s)):0;if(isE(x))return x;if(isE(d))return d;return roundX(x,Math.trunc(d),'up')},
+  ROUNDDOWN:(a,s)=>{const x=num(ev(a[0],s)),d=a[1]?num(ev(a[1],s)):0;if(isE(x))return x;if(isE(d))return d;return roundX(x,Math.trunc(d),'down')},
+  INT:(a,s)=>{const x=num(ev(a[0],s));return isE(x)?x:Math.floor(x)},
+  ABS:(a,s)=>{const x=num(ev(a[0],s));return isE(x)?x:Math.abs(x)},
+  MOD:(a,s)=>{const x=num(ev(a[0],s)),y=num(ev(a[1],s));if(isE(x))return x;if(isE(y))return y;if(y===0)return E('#DIV/0!');return x-y*Math.floor(x/y)},
+  SQRT:(a,s)=>{const x=num(ev(a[0],s));if(isE(x))return x;return x<0?E('#NUM!'):Math.sqrt(x)},
+  POWER:(a,s)=>{const x=num(ev(a[0],s)),y=num(ev(a[1],s));if(isE(x))return x;if(isE(y))return y;return Math.pow(x,y)},
+  IF:(a,s)=>{if(!a[0])return E('#VALUE!');const c=truthy(ev(a[0],s));if(isE(c))return c;
+    if(c)return a[1]?scal(ev(a[1],s)):true;return a.length>2?scal(ev(a[2],s)):false},
+  IFERROR:(a,s)=>{const v=scal(ev(a[0],s));return isE(v)?scal(ev(a[1],s)):v},
+  AND:(a,s)=>{let any=false;for(const x of a){for(const y of flat(ev(x,s))){if(y===null||y==='')continue;const t=truthy(y);if(isE(t))return t;any=true;if(!t)return false}}return any?true:E('#VALUE!')},
+  OR:(a,s)=>{let any=false;for(const x of a){for(const y of flat(ev(x,s))){if(y===null||y==='')continue;const t=truthy(y);if(isE(t))return t;any=true;if(t)return true}}return any?false:E('#VALUE!')},
+  NOT:(a,s)=>{const t=truthy(ev(a[0],s));return isE(t)?t:!t},
+  SUMIF:(a,s)=>{const r=flat(ev(a[0],s)),f=makeCrit(ev(a[1],s)),t=a[2]?flat(ev(a[2],s)):r;let sum=0;r.forEach((x,i)=>{if(f(x)&&typeof t[i]==='number')sum+=t[i]});return sum},
+  COUNTIF:(a,s)=>{const r=flat(ev(a[0],s)),f=makeCrit(ev(a[1],s));let n=0;for(const x of r)if(f(x))n++;return n},
+  AVERAGEIF:(a,s)=>{const r=flat(ev(a[0],s)),f=makeCrit(ev(a[1],s)),t=a[2]?flat(ev(a[2],s)):r;let sum=0,n=0;r.forEach((x,i)=>{if(f(x)&&typeof t[i]==='number'){sum+=t[i];n++}});return n?sum/n:E('#DIV/0!')},
+  CONCAT:(a,s)=>{let o='';for(const x of a)for(const y of flat(ev(x,s))){if(isE(y))return y;o+=str(y)}return o},
+  LEN:(a,s)=>{const v=scal(ev(a[0],s));return isE(v)?v:[...str(v)].length},
+  LEFT:(a,s)=>{const v=scal(ev(a[0],s));if(isE(v))return v;const n=a[1]?num(ev(a[1],s)):1;return [...str(v)].slice(0,n).join('')},
+  RIGHT:(a,s)=>{const v=scal(ev(a[0],s));if(isE(v))return v;const n=a[1]?num(ev(a[1],s)):1;const ch=[...str(v)];return n?ch.slice(-n).join(''):''},
+  MID:(a,s)=>{const v=scal(ev(a[0],s));if(isE(v))return v;const st=num(ev(a[1],s)),n=num(ev(a[2],s));return [...str(v)].slice(st-1,st-1+n).join('')},
+  UPPER:(a,s)=>str(ev(a[0],s)).toUpperCase(),
+  LOWER:(a,s)=>str(ev(a[0],s)).toLowerCase(),
+  TRIM:(a,s)=>str(ev(a[0],s)).trim().replace(/ +/g,' '),
+  TODAY:()=>{const d=new Date();return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()},
+  NOW:()=>{const d=new Date();return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes())},
+};
+FN.CONCATENATE=FN.CONCAT;
+
+/* ---------- reference rewriting ---------- */
+function refTxt(o){return (o.ca?'$':'')+colName(o.c)+(o.ra?'$':'')+(o.r+1)}
+function transformFormula(f,fn){
+  return f.split(/("(?:[^"]|"")*")/).map((seg,i)=>i%2?seg:seg.replace(REFG,(m,sh,ca,cl,ra,rw,ca2,cl2,ra2,rw2)=>{
+    const a={ca:!!ca,c:colIndex(cl),ra:!!ra,r:+rw-1};
+    const b=cl2?{ca:!!ca2,c:colIndex(cl2),ra:!!ra2,r:+rw2-1}:null;
+    const out=fn({sheetTxt:sh||'',sheet:sh?unq(sh):null,a,b});
+    return out==null?m:out;
+  })).join('');
+}
+function shiftFormula(raw,dr,dc){
+  if(typeof raw!=='string'||raw[0]!=='='||(dr===0&&dc===0))return raw;
+  return '='+transformFormula(raw.slice(1),ref=>{
+    const mv=o=>{const n={...o};if(!n.ca)n.c+=dc;if(!n.ra)n.r+=dr;return n};
+    const a=mv(ref.a),b=ref.b?mv(ref.b):null;
+    if(a.r<0||a.c<0||(b&&(b.r<0||b.c<0)))return '#REF!';
+    return ref.sheetTxt+refTxt(a)+(b?':'+refTxt(b):'');
+  });
+}
+function adjustAll(fn){
+  book.sheets.forEach((s,i)=>{for(const k in s.cells){const cell=s.cells[k];
+    if(typeof cell.raw==='string'&&cell.raw[0]==='='&&cell.raw.length>1){
+      const nr='='+transformFormula(cell.raw.slice(1),ref=>fn(ref,i));
+      if(nr!==cell.raw){cell.raw=nr;delete cell.cr}}}});
+}
+
+/* ---------- undo ---------- */
+function snap(){return JSON.stringify({sheets:book.sheets,active:book.active})}
+function pushUndo(){undoStack.push(snap());if(undoStack.length>80)undoStack.shift();redoStack=[];updateUndoBtns()}
+function restore(s){const o=JSON.parse(s);book={sheets:o.sheets,active:Math.min(o.active,o.sheets.length-1)};clampSel();rebuild()}
+function undo(){if(!undoStack.length)return;redoStack.push(snap());restore(undoStack.pop());updateUndoBtns()}
+function redo(){if(!redoStack.length)return;undoStack.push(snap());restore(redoStack.pop());updateUndoBtns()}
+function updateUndoBtns(){$('[data-act="undo"]').disabled=!undoStack.length;$('[data-act="redo"]').disabled=!redoStack.length}
+
+/* ---------- cell mutation ---------- */
+function normInput(v){
+  if(v==null)return '';
+  if(/^[=＝]/.test(v)){let f='='+toHalf(v.slice(1));
+    // uppercase function names
+    f=f.replace(/("(?:[^"]|"")*")|([A-Za-z_][A-Za-z0-9_.]*)(?=\s*\()/g,(m,q,fn)=>q?q:fn.toUpperCase());
+    return f}
+  return v;
+}
+function setRaw(r,c,v,sh=sheet()){
+  v=normInput(v);
+  const k=key(r,c);let cell=sh.cells[k];
+  if(v===''){if(cell){cell.raw='';delete cell.cr;if(!cell.s||!Object.keys(cell.s).length)delete sh.cells[k]}return}
+  if(!cell)cell=sh.cells[k]={raw:'',s:{}};
+  if(!cell.s)cell.s={};
+  cell.raw=v;delete cell.cr;
+  if(v[0]!=='='&&!cell.s.nf){
+    const t=toHalf(v.trim());const lit=parseLiteral(v);
+    if(typeof lit==='number'){
+      if(/%$/.test(t)){const dm=t.match(/\.(\d+)%$/);cell.s.nf=buildFmt({pct:true,d:dm?Math.min(dm[1].length,4):0})}
+      else if(/^[-+]?[¥$]/.test(t))cell.s.nf=buildFmt({sym:'¥',grp:true,d:0});
+      else if(t.includes(','))cell.s.nf='#,##0';
+    }
+  }
+  if(r>=sh.rows-1)sh.rows=r+21;
+  if(c>=sh.cols)sh.cols=c+1;
+}
+function ensureCell(r,c,sh=sheet()){const k=key(r,c);if(!sh.cells[k])sh.cells[k]={raw:'',s:{}};if(!sh.cells[k].s)sh.cells[k].s={};return sh.cells[k]}
+function forRange(fn){const {r1,r2,c1,c2}=rng();for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++)fn(r,c)}
+function cleanEmpty(sh=sheet()){for(const k in sh.cells){const c=sh.cells[k];if((c.raw===''||c.raw==null)&&(!c.s||!Object.keys(c.s).length))delete sh.cells[k]}}
+
+/* ---------- grid build & paint ---------- */
+const wrap=$('#wrap'),grid=$('#grid'),ed=$('#ed'),fx=$('#fx');
+let tds=[],colEls=[],chEls=[],rhEls=[];
+const colW=c=>sheet().colW[c]||DEFW;
+function buildGrid(){
+  const sh=sheet();
+  let h='<colgroup><col style="width:'+RHW+'px">';
+  for(let c=0;c<sh.cols;c++)h+='<col style="width:'+colW(c)+'px">';
+  h+='</colgroup><thead><tr><th class="corner" title="すべて選択"></th>';
+  for(let c=0;c<sh.cols;c++)h+='<th class="ch" data-c="'+c+'"><span class="lab">'+colName(c)+'</span><span class="rz" data-c="'+c+'"></span></th>';
+  h+='</tr></thead><tbody>';
+  for(let r=0;r<sh.rows;r++){h+='<tr><th class="rh" data-r="'+r+'">'+(r+1)+'</th>';for(let c=0;c<sh.cols;c++)h+='<td data-r="'+r+'" data-c="'+c+'"></td>';h+='</tr>'}
+  h+='</tbody>';
+  grid.innerHTML=h;
+  colEls=[...grid.querySelectorAll('col')];
+  chEls=[...grid.querySelectorAll('th.ch')];
+  rhEls=[...grid.querySelectorAll('th.rh')];
+  tds=[];grid.querySelectorAll('tbody tr').forEach((tr,r)=>{tds[r]=[...tr.querySelectorAll('td')]});
+  prevSel=[];
+}
+function paint(){
+  vcache=new Map();
+  const sh=sheet(),si=book.active;
+  for(let r=0;r<sh.rows;r++){const row=tds[r];if(!row)continue;
+    for(let c=0;c<sh.cols;c++){const td=row[c];const cell=sh.cells[key(r,c)];
+      if(!cell){if(td.textContent!=='')td.textContent='';if(td.dataset.k){td.className='';td.removeAttribute('style');td.dataset.k=''}continue}
+      const v=getVal(si,r,c);const s=cell.s||{};
+      const txt=display(v,s.nf);
+      if(td.textContent!==txt)td.textContent=txt;
+      let cls=typeof v==='number'?'n':isE(v)?'e':'';
+      td.className=cls;
+      let st='';
+      if(s.b)st+='font-weight:700;';if(s.i)st+='font-style:italic;';
+      if(s.bg)st+='background:'+s.bg+';color:'+(s.fc||'#1C2826')+';';else if(s.fc)st+='color:'+s.fc+';';
+      if(s.al)st+='text-align:'+s.al+';';
+      td.setAttribute('style',st);td.dataset.k='1';
+    }}
+  // keep selection classes
+  prevSel=[];paintSel();
+}
+let prevSel=[],prevHl=[];
+function paintSel(){
+  for(const td of prevSel)td.classList.remove('sel','act');
+  for(const th of prevHl)th.classList.remove('hl');
+  prevSel=[];prevHl=[];
+  const {r1,r2,c1,c2}=rng();
+  const multi=r1!==r2||c1!==c2;
+  for(let r=r1;r<=r2;r++){const row=tds[r];if(!row)continue;for(let c=c1;c<=c2;c++){const td=row[c];if(!td)continue;if(multi)td.classList.add('sel');prevSel.push(td)}}
+  const a=tds[act.r]&&tds[act.r][act.c];if(a){a.classList.add('act');prevSel.push(a)}
+  for(let c=c1;c<=c2;c++)if(chEls[c]){chEls[c].classList.add('hl');prevHl.push(chEls[c])}
+  for(let r=r1;r<=r2;r++)if(rhEls[r]){rhEls[r].classList.add('hl');prevHl.push(rhEls[r])}
+  $('#addr').textContent=multi?addr(r1,c1)+':'+addr(r2,c2):addr(act.r,act.c);
+  if(!editing)updateFx();
+  placeEditor();updateStatus();updateToggles();
+}
+function updateFx(){const cell=getCell(act.r,act.c);fx.value=cell?String(cell.raw??''):''}
+function clampSel(){const sh=sheet();const lim=(o)=>({r:Math.max(0,Math.min(o.r,sh.rows-1)),c:Math.max(0,Math.min(o.c,sh.cols-1))});act=lim(act);ext=lim(ext)}
+function rebuild(){clampSel();buildGrid();paint();renderTabs();ensureVisible()}
+function refresh(){paint()}
+
+function cellBox(r,c){const td=tds[r]&&tds[r][c];if(!td)return null;return {x:grid.offsetLeft+td.offsetLeft,y:grid.offsetTop+td.offsetTop,w:td.offsetWidth,h:td.offsetHeight}}
+const measure=document.createElement('canvas').getContext('2d');
+function placeEditor(){
+  const b=cellBox(act.r,act.c);if(!b)return;
+  ed.style.left=b.x+'px';ed.style.top=b.y+'px';ed.style.height=b.h+'px';
+  let w=b.w;
+  if(editing){measure.font='14px '+getComputedStyle(ed).fontFamily;w=Math.max(b.w,Math.min(480,measure.measureText(ed.value).width+24))}
+  ed.style.width=w+'px';
+}
+function ensureVisible(){
+  const b=cellBox(act.r,act.c);if(!b)return;
+  const headH=grid.tHead?grid.tHead.offsetHeight:24;
+  if(b.y-headH<wrap.scrollTop)wrap.scrollTop=b.y-headH;
+  else if(b.y+b.h>wrap.scrollTop+wrap.clientHeight)wrap.scrollTop=b.y+b.h-wrap.clientHeight;
+  if(b.x-RHW<wrap.scrollLeft)wrap.scrollLeft=b.x-RHW;
+  else if(b.x+b.w>wrap.scrollLeft+wrap.clientWidth)wrap.scrollLeft=b.x+b.w-wrap.clientWidth;
+}
+
+/* ---------- status & toggles ---------- */
+function updateStatus(){
+  const {r1,r2,c1,c2}=rng();const si=book.active;
+  let sum=0,n=0,cnt=0;
+  if((r2-r1+1)*(c2-c1+1)<=20000){for(let r=r1;r<=r2;r++)for(let c=c1;c<=c2;c++){const v=getVal(si,r,c);if(v!==null&&v!=='')cnt++;if(typeof v==='number'){sum+=v;n++}}}
+  const st=$('#status');
+  const f=x=>Number(parseFloat(x.toPrecision(12))).toLocaleString('ja-JP',{maximumFractionDigits:4});
+  let h='';
+  if(cnt>1||n>1){if(n){h+='<span>合計<b>'+f(sum)+'</b></span><span>平均<b>'+f(sum/n)+'</b></span>'}h+='<span>データの数<b>'+cnt+'</b></span>'}
+  else h='<span class="priv"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="5" width="8" height="6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4 5V3.6a2 2 0 0 1 4 0V5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>中身はこのブラウザの中だけで処理しています</span>';
+  st.innerHTML=h;
+}
+function updateToggles(){
+  const cell=getCell(act.r,act.c);const s=(cell&&cell.s)||{};
+  $('#bBold').setAttribute('aria-pressed',!!s.b);$('#bItal').setAttribute('aria-pressed',!!s.i);
+  const v=getVal(book.active,act.r,act.c);const al=s.al||'';
+  $('#alL').setAttribute('aria-pressed',al==='left');$('#alC').setAttribute('aria-pressed',al==='center');$('#alR').setAttribute('aria-pressed',al==='right');
+  const o=parseFmt(s.nf)||{};
+  $('#fYen').setAttribute('aria-pressed',!!o.sym);$('#fGrp').setAttribute('aria-pressed',!!o.grp);$('#fPct').setAttribute('aria-pressed',!!o.pct);
+}
+
+/* ---------- editing ---------- */
+let editing=false,editMode=null,point=null;
+function beginEdit(mode,text){
+  editing=true;editMode=mode;point=null;
+  if(text!==undefined)ed.value=text;
+  fx.value=ed.value;
+  ed.classList.add('on');placeEditor();
+  if(mode!=='fx'){ed.focus({preventScroll:true});const L=ed.value.length;try{ed.setSelectionRange(L,L)}catch(e){}}
+}
+function commit(dr,dc){
+  if(!editing)return;
+  const v=editMode==='fx'?fx.value:ed.value;
+  editing=false;editMode=null;point=null;
+  ed.classList.remove('on');ed.value='';
+  const cell=getCell(act.r,act.c);const old=cell?String(cell.raw??''):'';
+  if(v!==old){pushUndo();const sh=sheet();const oldRows=sh.rows,oldCols=sh.cols;setRaw(act.r,act.c,v);hideBanner(true);if(sh.rows!==oldRows||sh.cols!==oldCols)rebuild();else refresh()}
+  move(dr||0,dc||0,false);
+  focusGrid();
+}
+function cancelEdit(){editing=false;editMode=null;point=null;ed.classList.remove('on');ed.value='';updateFx();placeEditor();focusGrid()}
+function commitIfEditing(){if(editing)commit(0,0)}
+function focusGrid(){if(!coarse&&document.activeElement!==ed)ed.focus({preventScroll:true})}
+function pointable(){
+  if(!editing)return false;
+  const el=editMode==='fx'?fx:ed;const v=el.value;if(v[0]!=='='&&v[0]!=='＝')return false;
+  if(point)return true;
+  const pos=el.selectionStart??v.length;const before=v.slice(0,pos).replace(/\s+$/,'');
+  return /[=＝(,+\-*/&<>^:]$/.test(before);
+}
+function pointTo(r1,c1,r2,c2){
+  const el=editMode==='fx'?fx:ed;
+  const txt=(r1===r2&&c1===c2)?addr(r1,c1):addr(Math.min(r1,r2),Math.min(c1,c2))+':'+addr(Math.max(r1,r2),Math.max(c1,c2));
+  if(!point){const pos=el.selectionStart??el.value.length;point={start:pos,len:0,r:r1,c:c1}}
+  el.value=el.value.slice(0,point.start)+txt+el.value.slice(point.start+point.len);
+  point.len=txt.length;
+  const end=point.start+point.len;try{el.setSelectionRange(end,end)}catch(e){}
+  if(el===ed)fx.value=ed.value;else ed.value=fx.value;
+  placeEditor();
+}
+
+/* ---------- selection & navigation ---------- */
+function move(dr,dc,extend){
+  const sh=sheet();
+  if(extend){ext={r:Math.max(0,Math.min(sh.rows-1,ext.r+dr)),c:Math.max(0,Math.min(sh.cols-1,ext.c+dc))}}
+  else{act={r:Math.max(0,Math.min(sh.rows-1,act.r+dr)),c:Math.max(0,Math.min(sh.cols-1,act.c+dc))};ext={...act}}
+  if(!extend&&act.r>=sh.rows-2){sh.rows+=20;rebuild();return}
+  paintSel();
+  const keep=act;if(extend)act=ext;ensureVisible();act=keep;
+}
+function selectAll(){const sh=sheet();act={r:0,c:0};ext={r:sh.rows-1,c:sh.cols-1};paintSel()}
+
+function navKey(e){
+  const ctrl=e.ctrlKey||e.metaKey,k=e.key;
+  if(ctrl){
+    switch(k.toLowerCase()){
+      case 'z':e.preventDefault();e.shiftKey?redo():undo();return true;
+      case 'y':e.preventDefault();redo();return true;
+      case 'c':copySel(false);return true;
+      case 'x':copySel(true);return true;
+      case 'b':e.preventDefault();doAct('bold');return true;
+      case 'i':e.preventDefault();doAct('italic');return true;
+      case 'd':e.preventDefault();fillDown();return true;
+      case 'a':e.preventDefault();selectAll();return true;
+      case 's':e.preventDefault();save();return true;
+      case 'o':e.preventDefault();$('#fileIn').click();return true;
+    }
+    if(k.startsWith('Arrow')){e.preventDefault();jump(k,e.shiftKey);return true}
+    return false;
+  }
+  switch(k){
+    case 'ArrowUp':e.preventDefault();move(-1,0,e.shiftKey);return true;
+    case 'ArrowDown':e.preventDefault();move(1,0,e.shiftKey);return true;
+    case 'ArrowLeft':e.preventDefault();move(0,-1,e.shiftKey);return true;
+    case 'ArrowRight':e.preventDefault();move(0,1,e.shiftKey);return true;
+    case 'Enter':e.preventDefault();move(e.shiftKey?-1:1,0,false);return true;
+    case 'Tab':e.preventDefault();move(0,e.shiftKey?-1:1,false);return true;
+    case 'Delete':case 'Backspace':e.preventDefault();clearSel();return true;
+    case 'F2':e.preventDefault();{const c=getCell(act.r,act.c);beginEdit('edit',c?String(c.raw??''):'')}return true;
+    case 'Home':e.preventDefault();move(0,-act.c,e.shiftKey);return true;
+    case 'PageDown':e.preventDefault();move(20,0,e.shiftKey);return true;
+    case 'PageUp':e.preventDefault();move(-20,0,e.shiftKey);return true;
+    case 'Escape':ext={...act};paintSel();return true;
+  }
+  return false;
+}
+function jump(k,extend){
+  const sh=sheet();const from=extend?ext:act;let {r,c}=from;
+  const dr=k==='ArrowUp'?-1:k==='ArrowDown'?1:0,dc=k==='ArrowLeft'?-1:k==='ArrowRight'?1:0;
+  const filled=(r,c)=>{const x=getCell(r,c);return x&&x.raw!==''&&x.raw!=null};
+  const inb=(r,c)=>r>=0&&c>=0&&r<sh.rows&&c<sh.cols;
+  if(filled(r,c)&&inb(r+dr,c+dc)&&filled(r+dr,c+dc)){while(inb(r+dr,c+dc)&&filled(r+dr,c+dc)){r+=dr;c+=dc}}
+  else{r+=dr;c+=dc;while(inb(r,c)&&!filled(r,c)&&inb(r+dr,c+dc)){r+=dr;c+=dc}}
+  r=Math.max(0,Math.min(sh.rows-1,r));c=Math.max(0,Math.min(sh.cols-1,c));
+  move(r-from.r,c-from.c,extend);
+}
+
+/* ---------- editor events ---------- */
+ed.addEventListener('compositionstart',()=>{if(!editing){ed.value='';beginEdit('type')}});
+ed.addEventListener('input',()=>{
+  if(!editing){beginEdit('type')}
+  if(point&&ed.selectionStart!==point.start+point.len)point=null;
+  fx.value=ed.value;placeEditor();
+});
+ed.addEventListener('keydown',e=>{
+  if(e.isComposing||e.keyCode===229)return;
+  if(!editing){navKey(e);return}
+  const k=e.key;
+  if(k==='Enter'){e.preventDefault();commit(e.shiftKey?-1:1,0)}
+  else if(k==='Tab'){e.preventDefault();commit(0,e.shiftKey?-1:1)}
+  else if(k==='Escape'){e.preventDefault();cancelEdit()}
+  else if(editMode==='type'&&k.startsWith('Arrow')&&!pointable()){e.preventDefault();const d={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]}[k];commit(d[0],d[1])}
+  else if(k!=='Shift')point=null;
+});
+ed.addEventListener('blur',e=>{
+  if(!editing)return;
+  if(e.relatedTarget===fx){editMode='fx';return}
+  if(editMode!=='fx')commit(0,0);
+});
+ed.addEventListener('paste',e=>{if(editing)return;e.preventDefault();doPaste(e.clipboardData.getData('text/plain'))});
+document.addEventListener('paste',e=>{if(editing||e.target===ed||e.target===fx||e.target.id==='fname'||(e.target.tagName==='INPUT'))return;e.preventDefault();doPaste(e.clipboardData.getData('text/plain'))});
+
+fx.addEventListener('focus',()=>{
+  if(!editing){const c=getCell(act.r,act.c);ed.value=c?String(c.raw??''):'';beginEdit('fx')}
+  else editMode='fx';
+});
+fx.addEventListener('input',()=>{ed.value=fx.value;if(point&&fx.selectionStart!==point.start+point.len)point=null;placeEditor()});
+fx.addEventListener('keydown',e=>{
+  if(e.isComposing||e.keyCode===229)return;
+  if(e.key==='Enter'){e.preventDefault();commit(1,0);if(coarse)fx.blur()}
+  else if(e.key==='Tab'){e.preventDefault();commit(0,e.shiftKey?-1:1)}
+  else if(e.key==='Escape'){e.preventDefault();cancelEdit()}
+  else if(e.key!=='Shift')point=null;
+});
+fx.addEventListener('blur',e=>{if(!editing||editMode!=='fx')return;if(e.relatedTarget===ed){editMode='edit';return}setTimeout(()=>{if(editing&&editMode==='fx'&&document.activeElement!==fx)commit(0,0)},0)});
+
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented)return;
+  const t=document.activeElement;
+  if(t===ed||t===fx||(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA')))return;
+  if(editing)return;
+  if(navKey(e))return;
+  if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){ed.focus({preventScroll:true})}
+});
+
+/* ---------- pointer on grid ---------- */
+let dragging=false,dragMode=null,lastTap={t:0,r:-1,c:-1};
+wrap.addEventListener('pointerdown',e=>{
+  if(e.target.classList.contains('rz')){startResize(e);return}
+  const td=e.target.closest('td');const th=e.target.closest('th');
+  if(!td&&!th)return;
+  if(e.button===2)return;
+  if(td){
+    const r=+td.dataset.r,c=+td.dataset.c;
+    if(editing&&pointable()){e.preventDefault();pointTo(r,c,r,c);dragging=true;dragMode='point';return}
+    if(editing)commit(0,0);
+    const same=act.r===r&&act.c===c&&ext.r===r&&ext.c===c;
+    if(e.shiftKey){ext={r,c}}else{act={r,c};ext={r,c}}
+    paintSel();
+    if(e.pointerType==='touch'){
+      const now=Date.now();
+      if(same&&now-lastTap.t<4000){const cl=getCell(r,c);beginEdit('edit',cl?String(cl.raw??''):'');ed.focus()}
+      lastTap={t:now,r,c};
+      return;
+    }
+    e.preventDefault();focusGrid();dragging=true;dragMode='sel';
+    return;
+  }
+  if(th){
+    if(editing)commit(0,0);
+    e.preventDefault();
+    const sh=sheet();
+    if(th.classList.contains('corner')){selectAll();focusGrid();return}
+    if(th.dataset.c!==undefined){const c=+th.dataset.c;if(e.shiftKey){ext={r:sh.rows-1,c};act={r:0,c:act.c}}else{act={r:0,c};ext={r:sh.rows-1,c}}dragMode='col'}
+    else if(th.dataset.r!==undefined){const r=+th.dataset.r;if(e.shiftKey){ext={r,c:sh.cols-1};act={r:act.r,c:0}}else{act={r,c:0};ext={r,c:sh.cols-1}}dragMode='row'}
+    paintSel();focusGrid();if(e.pointerType!=='touch')dragging=true;
+  }
+});
+document.addEventListener('pointermove',e=>{
+  if(!dragging)return;
+  const el=document.elementFromPoint(e.clientX,e.clientY);if(!el)return;
+  const sh=sheet();
+  if(dragMode==='sel'||dragMode==='point'){const td=el.closest&&el.closest('#grid td');if(!td)return;const r=+td.dataset.r,c=+td.dataset.c;
+    if(dragMode==='point'){if(point)pointTo(point.r,point.c,r,c);return}
+    if(ext.r!==r||ext.c!==c){ext={r,c};paintSel()}}
+  else if(dragMode==='col'){const th=el.closest&&el.closest('#grid th.ch, #grid td');if(!th)return;const c=+th.dataset.c;if(ext.c!==c){ext={r:sh.rows-1,c};paintSel()}}
+  else if(dragMode==='row'){const th=el.closest&&el.closest('#grid th.rh, #grid td');if(!th)return;const r=+th.dataset.r;if(ext.r!==r){ext={r,c:sh.cols-1};paintSel()}}
+});
+document.addEventListener('pointerup',()=>{dragging=false;dragMode=null});
+wrap.addEventListener('dblclick',e=>{const td=e.target.closest('td');if(!td)return;const c=getCell(act.r,act.c);beginEdit('edit',c?String(c.raw??''):'')});
+wrap.addEventListener('scroll',()=>{if(!editing)placeEditor()},{passive:true});
+window.addEventListener('resize',()=>placeEditor());
+
+function startResize(e){
+  e.preventDefault();e.stopPropagation();
+  const c=+e.target.dataset.c;const x0=e.clientX,w0=colW(c);
+  const mv=ev=>{const w=Math.max(32,Math.round(w0+ev.clientX-x0));sheet().colW[c]=w;colEls[c+1].style.width=w+'px';placeEditor()};
+  const up=()=>{document.removeEventListener('pointermove',mv);document.removeEventListener('pointerup',up)};
+  document.addEventListener('pointermove',mv);document.addEventListener('pointerup',up);
+}
+
+/* ---------- clipboard ---------- */
+let clip=null;
+function copySel(cut){
+  const {r1,r2,c1,c2}=rng();const sh=sheet(),si=book.active;
+  const rows=[],cells=[];
+  for(let r=r1;r<=r2;r++){const line=[],cl=[];for(let c=c1;c<=c2;c++){const cell=sh.cells[key(r,c)];const s=cell&&cell.s?cell.s:{};line.push(cell?display(getVal(si,r,c),s.nf):'');cl.push(cell?JSON.parse(JSON.stringify(cell)):null)}rows.push(line.join('\t'));cells.push(cl)}
+  const text=rows.join('\n');
+  clip={text,cells,r1,c1,cut:cut?{si,r1,r2,c1,c2}:null};
+  const fallback=()=>{const prev=ed.value;ed.value=text;ed.select();try{document.execCommand('copy')}catch(e){}ed.value=prev};
+  try{navigator.clipboard.writeText(text).catch(fallback)}catch(e){fallback()}
+  toast(cut?'切り取りました。貼り付ける場所で Ctrl+V':'コピーしました');
+}
+function doPaste(text){
+  if(text==null)return;
+  const sh=sheet();
+  pushUndo();
+  const norm=text.replace(/\r\n?/g,'\n');
+  if(clip&&clip.text===norm.replace(/\n$/,'')){
+    const h=clip.cells.length,w=clip.cells[0].length;const {r1,r2,c1,c2}=rng();
+    const H=(r2-r1+1)%h===0&&r2>r1?r2-r1+1:h, W=(c2-c1+1)%w===0&&c2>c1?c2-c1+1:w;
+    if(clip.cut){const cs=book.sheets[clip.cut.si];for(let r=clip.cut.r1;r<=clip.cut.r2;r++)for(let c=clip.cut.c1;c<=clip.cut.c2;c++)delete cs.cells[key(r,c)]}
+    for(let i=0;i<H;i++)for(let j=0;j<W;j++){
+      const src=clip.cells[i%h][j%w];const r=act.r+i,c=act.c+j;
+      if(!src){delete sh.cells[key(r,c)];continue}
+      const cell=JSON.parse(JSON.stringify(src));
+      if(!clip.cut)cell.raw=shiftFormula(cell.raw,r-(clip.r1+i%h),c-(clip.c1+j%w));
+      delete cell.cr;sh.cells[key(r,c)]=cell;
+      if(r>=sh.rows-1)sh.rows=r+21;if(c>=sh.cols)sh.cols=c+1;
+    }
+    if(clip.cut)clip=null;
+    ext={r:act.r+H-1,c:act.c+W-1};
+  }else{
+    const rows=norm.replace(/\n$/,'').split('\n').map(l=>l.split('\t'));
+    rows.forEach((row,i)=>row.forEach((v,j)=>setRaw(act.r+i,act.c+j,v)));
+    ext={r:act.r+rows.length-1,c:act.c+Math.max(...rows.map(r=>r.length))-1};
+  }
+  hideBanner(true);rebuild();
+}
+function fillDown(){
+  const {r1,r2,c1,c2}=rng();const sh=sheet();
+  let src=r1,from=r1+1;
+  if(r1===r2){if(r1===0)return;src=r1-1;from=r1}
+  pushUndo();
+  for(let c=c1;c<=c2;c++){const s=sh.cells[key(src,c)];for(let r=from;r<=r2;r++){
+    if(!s){delete sh.cells[key(r,c)];continue}
+    const cell=JSON.parse(JSON.stringify(s));cell.raw=shiftFormula(cell.raw,r-src,0);delete cell.cr;sh.cells[key(r,c)]=cell}}
+  refresh();
+}
+function clearSel(){pushUndo();forRange((r,c)=>{const cell=getCell(r,c);if(cell){cell.raw='';delete cell.cr}});cleanEmpty();refresh()}
+
+/* ---------- toolbar actions ---------- */
+function applyStyle(fn){pushUndo();forRange((r,c)=>fn(ensureCell(r,c).s));cleanEmpty();refresh()}
+function toggleStyle(prop){const cell=getCell(act.r,act.c);const on=!(cell&&cell.s&&cell.s[prop]);applyStyle(s=>{if(on)s[prop]=1;else delete s[prop]})}
+function fmtToggle(field){
+  const cell=getCell(act.r,act.c);const cur=parseFmt(cell&&cell.s&&cell.s.nf)||{sym:'',grp:false,pct:false,d:0};
+  const on=!cur[field];
+  applyStyle(s=>{const o=parseFmt(s.nf)||{sym:'',grp:false,pct:false,d:0};
+    if(field==='sym'){o.sym=on?'¥':'';if(on){o.grp=true;o.pct=false}}
+    else if(field==='grp'){o.grp=on}
+    else if(field==='pct'){o.pct=on;if(on)o.sym=''}
+    s.nf=buildFmt(o);if(s.nf==='0')delete s.nf});
+}
+function decimals(delta){
+  const v=getVal(book.active,act.r,act.c);const cell=getCell(act.r,act.c);
+  let base=parseFmt(cell&&cell.s&&cell.s.nf);
+  if(!base){const d=typeof v==='number'?((genNum(v).split('.')[1]||'').length):0;base={sym:'',grp:false,pct:false,d}}
+  const nd=Math.max(0,Math.min(6,base.d+delta));
+  applyStyle(s=>{const o=parseFmt(s.nf)||{...base};o.d=nd;s.nf=buildFmt(o)});
+}
+function autoSum(){
+  const {r1,r2,c1,c2}=rng();const sh=sheet(),si=book.active;
+  const isNum=(r,c)=>typeof getVal(si,r,c)==='number'&&!(String((getCell(r,c)||{}).raw||'').match(/^=\s*SUM\(/i));
+  pushUndo();
+  if(r1!==r2||c1!==c2){
+    if(r2>r1){for(let c=c1;c<=c2;c++){setRaw(r2+1,c,'=SUM('+addr(r1,c)+':'+addr(r2,c)+')')}act={r:r2+1,c:c1};ext={r:r2+1,c:c2}}
+    else{setRaw(r1,c2+1,'=SUM('+addr(r1,c1)+':'+addr(r1,c2)+')');act=ext={r:r1,c:c2+1}}
+  }else{
+    const r=act.r,c=act.c;let top=r-1;while(top>=0&&isNum(top,c))top--;
+    if(top<r-1){setRaw(r,c,'=SUM('+addr(top+1,c)+':'+addr(r-1,c)+')')}
+    else{let left=c-1;while(left>=0&&isNum(r,left))left--;
+      if(left<c-1)setRaw(r,c,'=SUM('+addr(r,left+1)+':'+addr(r,c-1)+')');
+      else{undoStack.pop();updateUndoBtns();toast('上か左に数字が並んでいるセルで押すと、その合計を入れます');return}}
+  }
+  hideBanner(true);rebuild();
+}
+function currentRegion(r,c){
+  const sh=sheet();const f=(r,c)=>{const x=sh.cells[key(r,c)];return x&&x.raw!==''&&x.raw!=null};
+  let r1=r,r2=r,c1=c,c2=c,ch=true;
+  while(ch){ch=false;
+    const any=(ra,rb,ca,cb)=>{for(let i=ra;i<=rb;i++)for(let j=ca;j<=cb;j++)if(i>=0&&j>=0&&i<sh.rows&&j<sh.cols&&f(i,j))return true;return false};
+    if(r1>0&&any(r1-1,r1-1,c1-1,c2+1)){r1--;ch=true}
+    if(r2<sh.rows-1&&any(r2+1,r2+1,c1-1,c2+1)){r2++;ch=true}
+    if(c1>0&&any(r1-1,r2+1,c1-1,c1-1)){c1--;ch=true}
+    if(c2<sh.cols-1&&any(r1-1,r2+1,c2+1,c2+1)){c2++;ch=true}}
+  return {r1,r2,c1,c2};
+}
+function sortBy(desc){
+  const sh=sheet(),si=book.active;let R=rng();
+  if(R.r1===R.r2)R=currentRegion(act.r,act.c);
+  if(R.r2-R.r1<1){toast('並べ替える表の中のセルを選んでから押してください');return}
+  const kc=act.c;
+  // header detection
+  let start=R.r1;
+  const rowIsText=r=>{let any=false;for(let c=R.c1;c<=R.c2;c++){const v=getVal(si,r,c);if(v===null)continue;any=true;if(typeof v==='number')return false}return any};
+  let bodyNum=false;for(let r=R.r1+1;r<=R.r2;r++){if(typeof getVal(si,r,kc)==='number'){bodyNum=true;break}}
+  if(rowIsText(R.r1)&&(bodyNum||R.r2-R.r1>=1))start=R.r1+1;
+  if(R.r2-start<1){toast('並べ替える行が足りません');return}
+  pushUndo();
+  const rows=[];for(let r=start;r<=R.r2;r++){const cells=[];for(let c=R.c1;c<=R.c2;c++)cells.push(sh.cells[key(r,c)]||null);rows.push({r,v:getVal(si,r,kc),cells})}
+  rows.sort((a,b)=>{const ea=a.v===null||a.v==='',eb=b.v===null||b.v==='';if(ea||eb)return ea-eb;const x=cmpv(isE(a.v)?null:a.v,isE(b.v)?null:b.v);return desc?-x:x});
+  rows.forEach((row,i)=>{const nr=start+i;row.cells.forEach((cell,j)=>{const k=key(nr,R.c1+j);if(!cell){delete sh.cells[k];return}const n=JSON.parse(JSON.stringify(cell));n.raw=shiftFormula(n.raw,nr-row.r,0);delete n.cr;sh.cells[k]=n})});
+  act={r:start,c:kc};ext={r:R.r2,c:kc};act={r:start,c:R.c1};ext={r:R.r2,c:R.c2};
+  hideBanner(true);refresh();toast(desc?'大きい順に並べました':'小さい順に並べました');
+}
+function structural(axis,del){
+  const sh=sheet(),si=book.active;const {r1,r2,c1,c2}=rng();
+  const at=axis==='r'?r1:c1, n=axis==='r'?r2-r1+1:c2-c1+1;
+  const total=axis==='r'?sh.rows:sh.cols;
+  if(del&&n>=total){toast('すべての'+(axis==='r'?'行':'列')+'は削除できません');return}
+  pushUndo();
+  const nc={};
+  for(const k in sh.cells){let [r,c]=k.split(',').map(Number);let p=axis==='r'?r:c;
+    if(del){if(p>=at&&p<at+n)continue;if(p>=at+n)p-=n}else if(p>=at)p+=n;
+    if(axis==='r')r=p;else c=p;nc[key(r,c)]=sh.cells[k]}
+  sh.cells=nc;
+  if(axis==='c'){const nw={};for(const k in sh.colW){let p=+k;if(del){if(p>=at&&p<at+n)continue;if(p>=at+n)p-=n}else if(p>=at)p+=n;nw[p]=sh.colW[k]}sh.colW=nw}
+  if(axis==='r')sh.rows=Math.max(1,sh.rows+(del?-n:n));else sh.cols=Math.max(1,sh.cols+(del?-n:n));
+  adjustAll((ref,fsi)=>{
+    const tsi=ref.sheet!=null?sheetIdx(ref.sheet,fsi):fsi;if(tsi!==si)return null;
+    const P=axis==='r'?'r':'c';
+    const a={...ref.a},b=ref.b?{...ref.b}:null;
+    if(!b){let p=a[P];if(del){if(p>=at&&p<at+n)return ref.sheetTxt+'#REF!';if(p>=at+n)p-=n}else if(p>=at)p+=n;a[P]=p;return ref.sheetTxt+refTxt(a)}
+    let s=Math.min(a[P],b[P]),e=Math.max(a[P],b[P]);
+    if(del){if(s>=at&&s<at+n)s=at;else if(s>=at+n)s-=n;if(e>=at&&e<at+n)e=at-1;else if(e>=at+n)e-=n;if(e<s)return ref.sheetTxt+'#REF!'}
+    else{if(s>=at)s+=n;if(e>=at)e+=n}
+    if(a[P]<=b[P]){a[P]=s;b[P]=e}else{a[P]=e;b[P]=s}
+    return ref.sheetTxt+refTxt(a)+':'+refTxt(b);
+  });
+  astCache.clear();rebuild();
+}
+
+/* color popover */
+const FC=[null,'#C62828','#E65100','#2E7D32','#1565C0','#6A1B9A','#5D4037','#455A64'];
+const BG=[null,'#FFE9A8','#FFD8C2','#D3EFDD','#D3E5FA','#E8DAF5','#FAD4DC','#E4E7E6'];
+let pop=null;
+function closePop(){if(pop){pop.remove();pop=null}}
+function openSwatches(btn,list,kind){
+  closePop();
+  pop=document.createElement('div');pop.className='pop';
+  const g=document.createElement('div');g.className='sw';
+  list.forEach(col=>{const b=document.createElement('button');b.type='button';
+    if(col){b.style.background=kind==='fc'?'var(--paper)':col;if(kind==='fc'){b.innerHTML='<b style="color:'+col+';font-size:15px">A</b>'}b.title=col}
+    else{b.textContent='なし';b.style.background='var(--paper)';b.title=kind==='fc'?'自動の色':'塗りなし'}
+    b.addEventListener('click',()=>{closePop();applyStyle(s=>{if(col)s[kind]=col;else delete s[kind]});if(col)$(kind==='fc'?'#fcBar':'#bgBar').style.background=col;focusGrid()});
+    g.appendChild(b)});
+  pop.appendChild(g);document.body.appendChild(pop);
+  placePop(btn);
+}
+function placePop(btn){const r=btn.getBoundingClientRect();const pw=pop.offsetWidth;let x=Math.min(r.left,window.innerWidth-pw-12);pop.style.left=Math.max(12,x)+'px';pop.style.top=(r.bottom+6)+'px'}
+function openHelp(btn){
+  closePop();pop=document.createElement('div');pop.className='pop help';
+  pop.innerHTML=`<h3>よく使う数式</h3><dl>
+  <dt>=SUM(B2:B5)</dt><dd>B2からB5までの合計</dd>
+  <dt>=AVERAGE(B2:B5)</dt><dd>平均</dd>
+  <dt>=MAX(B2:B5)</dt><dd>いちばん大きい数（小さいのは MIN）</dd>
+  <dt>=COUNT(B2:B5)</dt><dd>数字が入っているセルの数</dd>
+  <dt>=B2/E2</dt><dd>割合。そのあと「%」ボタンで％表示に</dd>
+  <dt>=IF(B2>30000,"多め","OK")</dt><dd>条件で表示を切り替える</dd>
+  <dt>=SUMIF(A2:A9,"食費",B2:B9)</dt><dd>「食費」の行だけ合計</dd></dl>
+  <h3>操作のコツ</h3><ul>
+  <li>セルを選んでそのまま打つと入力。直すときはダブルクリック（スマホは同じセルをもう一度タップ）</li>
+  <li>数式の入力中に別のセルをクリックすると、その場所が自動で入ります</li>
+  <li>数字の下のセルで「Σ 合計」を押すと、上の数字の合計が入ります</li>
+  <li>右下に、選んだ範囲の合計と平均がいつも出ています</li>
+  <li>Ctrl+C / Ctrl+V でコピー、Ctrl+Z で元に戻す、Ctrl+D で上のセルを下へコピー</li></ul>
+  <p class="note">開いたファイルや入力した中身は、このブラウザの中だけで処理されます。どこかへ送信されることはありません。ページを閉じると消えるので、残したいときは「Excelで保存」を押してください。</p>`;
+  document.body.appendChild(pop);placePop(btn);
+}
+document.addEventListener('pointerdown',e=>{if(pop&&!pop.contains(e.target)&&!e.target.closest('[data-act="fc"],[data-act="bg"],[data-act="help"]'))closePop()});
+
+function doAct(a,btn){
+  commitIfEditing();
+  switch(a){
+    case 'undo':undo();break;case 'redo':redo();break;
+    case 'bold':toggleStyle('b');break;case 'italic':toggleStyle('i');break;
+    case 'fc':openSwatches(btn,FC,'fc');return;case 'bg':openSwatches(btn,BG,'bg');return;
+    case 'al-left':case 'al-center':case 'al-right':{const v=a.slice(3);const cell=getCell(act.r,act.c);const on=!(cell&&cell.s&&cell.s.al===v);applyStyle(s=>{if(on)s.al=v;else delete s.al});break}
+    case 'yen':fmtToggle('sym');break;case 'grp':fmtToggle('grp');break;case 'pct':fmtToggle('pct');break;
+    case 'dec+':decimals(1);break;case 'dec-':decimals(-1);break;
+    case 'sum':autoSum();break;
+    case 'sort-asc':sortBy(false);break;case 'sort-desc':sortBy(true);break;
+    case 'row-ins':structural('r',false);break;case 'row-del':structural('r',true);break;
+    case 'col-ins':structural('c',false);break;case 'col-del':structural('c',true);break;
+    case 'help':pop&&pop.classList.contains('help')?closePop():openHelp(btn);return;
+  }
+  focusGrid();
+}
+$('#tb').addEventListener('pointerdown',e=>{if(e.target.closest('.tbtn')&&!coarse)e.preventDefault()});
+$('#tb').addEventListener('click',e=>{const b=e.target.closest('.tbtn');if(!b||b.disabled)return;doAct(b.dataset.act,b)});
+$('#moreRows').addEventListener('click',()=>{sheet().rows+=20;rebuild()});
+
+/* ---------- sheets ---------- */
+let armedDel=null;
+function renderTabs(){
+  const box=$('#tabs');box.innerHTML='';
+  book.sheets.forEach((s,i)=>{
+    const b=document.createElement('button');b.type='button';b.className='tab'+(i===book.active?' on':'');
+    const lab=document.createElement('span');lab.textContent=s.name;b.appendChild(lab);
+    if(i===book.active&&book.sheets.length>1){const d=document.createElement('span');d.className='del'+(armedDel===i?' armed':'');d.textContent=armedDel===i?'削除する？':'✕';d.title='このシートを削除';
+      d.addEventListener('click',ev=>{ev.stopPropagation();if(armedDel===i){deleteSheet(i)}else{armedDel=i;renderTabs();setTimeout(()=>{if(armedDel===i){armedDel=null;renderTabs()}},3000)}});b.appendChild(d)}
+    b.title='ダブルクリックで名前を変更';
+    b.addEventListener('click',()=>{if(i!==book.active){commitIfEditing();book.active=i;armedDel=null;act={r:0,c:0};ext={r:0,c:0};rebuild();focusGrid()}});
+    b.addEventListener('dblclick',()=>renameSheet(i,b,lab));
+    box.appendChild(b)});
+  const add=document.createElement('button');add.type='button';add.className='addsheet';add.textContent='+';add.title='シートを追加';
+  add.addEventListener('click',()=>{commitIfEditing();pushUndo();let n=book.sheets.length+1;while(book.sheets.some(s=>s.name==='Sheet'+n))n++;book.sheets.push(newSheet('Sheet'+n));book.active=book.sheets.length-1;act={r:0,c:0};ext={r:0,c:0};rebuild();focusGrid()});
+  box.appendChild(add);
+}
+function renameSheet(i,btn,lab){
+  const inp=document.createElement('input');inp.value=book.sheets[i].name;inp.maxLength=31;inp.id='sheetName';
+  lab.replaceWith(inp);inp.focus();inp.select();
+  const done=ok=>{const nm=inp.value.replace(/[\[\]:*?\/\\]/g,'').trim();
+    if(ok&&nm&&nm!==book.sheets[i].name&&!book.sheets.some((s,j)=>j!==i&&s.name===nm)){
+      pushUndo();const old=book.sheets[i].name;book.sheets[i].name=nm;
+      adjustAll(ref=>ref.sheet!=null&&ref.sheet.toLowerCase()===old.toLowerCase()?quoteSheet(nm)+refTxt(ref.a)+(ref.b?':'+refTxt(ref.b):''):null);astCache.clear()}
+    renderTabs();refresh();focusGrid()};
+  inp.addEventListener('keydown',e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'){e.preventDefault();inp.blur()}else if(e.key==='Escape'){inp.dataset.cancel='1';inp.blur()}});
+  inp.addEventListener('blur',()=>done(!inp.dataset.cancel));
+}
+function deleteSheet(i){pushUndo();book.sheets.splice(i,1);book.active=Math.max(0,i-1);armedDel=null;astCache.clear();act={r:0,c:0};ext={r:0,c:0};rebuild();toast('シートを削除しました（戻すは Ctrl+Z）')}
+
+/* ---------- file I/O ---------- */
+function fmtDate(d){return d.getUTCFullYear()+'/'+(d.getUTCMonth()+1)+'/'+d.getUTCDate()+((d.getUTCHours()||d.getUTCMinutes())?' '+pad(d.getUTCHours())+':'+pad(d.getUTCMinutes()):'')}
+function argb(c){return c&&typeof c.argb==='string'&&c.argb.length===8?'#'+c.argb.slice(2).toUpperCase():null}
+function resultRaw(v){if(v==null)return '';if(v instanceof Date)return fmtDate(v);if(typeof v==='object')return v.error||'';return String(v)}
+function fromExcel(wb){
+  const sheets=[];
+  wb.eachSheet(ws=>{
+    const sh=newSheet(ws.name);let maxR=0,maxC=0;
+    ws.eachRow({includeEmpty:false},(row,rn)=>{row.eachCell({includeEmpty:false},(cell,cn)=>{
+      const r=rn-1,c=cn-1;let raw='',cr;const v=cell.value;
+      if(v==null){}
+      else if(typeof v==='number')raw=String(v);
+      else if(typeof v==='string')raw=v;
+      else if(typeof v==='boolean')raw=v?'TRUE':'FALSE';
+      else if(v instanceof Date)raw=fmtDate(v);
+      else if(typeof v==='object'){
+        if(v.formula||v.sharedFormula){let f=null;try{f=cell.formula}catch(e){}f=f||v.formula;
+          const res=v.result;cr=res==null?undefined:(res instanceof Date?fmtDate(res):(typeof res==='object'?(res.error?E(res.error):undefined):res));
+          if(f)raw='='+String(f).replace(/_xlfn\./gi,'');else raw=resultRaw(res)}
+        else if(v.richText)raw=v.richText.map(t=>t.text).join('');
+        else if('text' in v)raw=String(v.text&&v.text.richText?v.text.richText.map(t=>t.text).join(''):v.text);
+        else if(v.error)raw=v.error;
+      }
+      const s={};const fo=cell.font||{};
+      if(fo.bold)s.b=1;if(fo.italic)s.i=1;const fc=argb(fo.color);if(fc&&fc!=='#000000')s.fc=fc;
+      const fl=cell.fill;if(fl&&fl.type==='pattern'&&fl.pattern==='solid'){const bc=argb(fl.fgColor);if(bc&&bc!=='#FFFFFF')s.bg=bc}
+      const al=cell.alignment&&cell.alignment.horizontal;if(al==='left'||al==='center'||al==='right')s.al=al;
+      if(cell.numFmt&&!/^general$/i.test(cell.numFmt)&&!(v instanceof Date))s.nf=cell.numFmt;
+      if(raw!==''||Object.keys(s).length){const o={raw,s};if(cr!==undefined)o.cr=cr;sh.cells[key(r,c)]=o;maxR=Math.max(maxR,r);maxC=Math.max(maxC,c)}
+    })});
+    try{for(let i=1;i<=Math.max(maxC+1,ws.columnCount||0);i++){const w=ws.getColumn(i).width;if(w)sh.colW[i-1]=Math.round(Math.min(600,w*7+5))}}catch(e){}
+    sh.rows=Math.max(ROWS0,maxR+21);sh.cols=Math.max(COLS0,maxC+3);
+    sheets.push(sh);
+  });
+  if(!sheets.length)sheets.push(newSheet('Sheet1'));
+  return {sheets,active:0};
+}
+function parseCSV(t,d){
+  const rows=[];let row=[],f='',q=false;
+  for(let i=0;i<t.length;i++){const ch=t[i];
+    if(q){if(ch==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=ch}
+    else if(ch==='"'&&f==='')q=true;
+    else if(ch===d){row.push(f);f=''}
+    else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}
+    else f+=ch}
+  if(f!==''||row.length){row.push(f);rows.push(row)}
+  return rows;
+}
+async function readText(file){
+  const buf=await file.arrayBuffer();
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(buf).replace(/^﻿/,'')}
+  catch(e){return new TextDecoder('shift_jis').decode(buf)}
+}
+async function openFile(file){
+  if(!file)return;
+  commitIfEditing();
+  const name=file.name,ext=(name.split('.').pop()||'').toLowerCase();
+  if(ext==='xls'){toast('古い形式（.xls）は開けません。Excelで「.xlsx」形式で保存し直してから開いてください',6000);return}
+  if(!['xlsx','xlsm','csv','tsv','txt'].includes(ext)){toast('開けるのは .xlsx と .csv のファイルです',5000);return}
+  const before=snap();
+  try{
+    if(ext==='xlsx'||ext==='xlsm'){
+      if(!window.ExcelJS){toast('Excelを読む部品が読み込めていません。少し待ってからもう一度お試しください',5000);return}
+      const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());book=fromExcel(wb);
+    }else{
+      const text=await readText(file);const d=ext==='tsv'||(ext==='txt'&&text.includes('\t'))?'\t':',';
+      const rows=parseCSV(text,d);const sh=newSheet(name.replace(/\.[^.]+$/,'').slice(0,31)||'Sheet1');
+      rows.forEach((row,r)=>row.forEach((v,c)=>{if(v!=='')setRaw(r,c,v,sh)}));
+      sh.rows=Math.max(ROWS0,rows.length+20);sh.cols=Math.max(COLS0,Math.max(0,...rows.map(r=>r.length))+2);
+      book={sheets:[sh],active:0};
+    }
+    undoStack.push(before);redoStack=[];updateUndoBtns();
+    astCache.clear();act={r:0,c:0};ext={r:0,c:0};
+    $('#fname').value=name.replace(/\.(xlsm|csv|tsv|txt)$/i,'.xlsx');
+    hideBanner(false);rebuild();wrap.scrollTop=0;wrap.scrollLeft=0;
+    toast('「'+name+'」を開きました（戻すと前の表に戻ります）',4000);
+  }catch(err){restore(before);toast('ファイルを開けませんでした。壊れていないか、パスワードが付いていないか確認してください',6000)}
+  focusGrid();
+}
+function safeName(n,used){let s=String(n).replace(/[\[\]:*?\/\\]/g,'').slice(0,31)||'Sheet';let b=s,i=2;while(used.has(s.toLowerCase())){s=(b.slice(0,28)+'('+i+')');i++}used.add(s.toLowerCase());return s}
+async function toXlsx(){
+  vcache=new Map();
+  const wb=new ExcelJS.Workbook();wb.creator='マス目帳';wb.created=new Date();
+  const used=new Set();
+  book.sheets.forEach((sh,si)=>{
+    const ws=wb.addWorksheet(safeName(sh.name,used));
+    for(const c in sh.colW)ws.getColumn(+c+1).width=Math.max(2,Math.round((sh.colW[c]-5)/7*10)/10);
+    for(const k in sh.cells){
+      const [r,c]=k.split(',').map(Number);const cell=sh.cells[k];const xc=ws.getCell(r+1,c+1);
+      const raw=cell.raw;
+      if(typeof raw==='string'&&raw[0]==='='&&raw.length>1){let res=getVal(si,r,c);if(isE(res)||res===null||(res&&res.range))res=undefined;xc.value=res===undefined?{formula:raw.slice(1)}:{formula:raw.slice(1),result:res}}
+      else if(raw!==''&&raw!=null){xc.value=parseLiteral(String(raw))}
+      const s=cell.s||{};const font={};
+      if(s.b)font.bold=true;if(s.i)font.italic=true;if(s.fc)font.color={argb:'FF'+s.fc.slice(1)};
+      if(Object.keys(font).length)xc.font=font;
+      if(s.bg)xc.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF'+s.bg.slice(1)}};
+      if(s.al)xc.alignment={horizontal:s.al};
+      if(s.nf)xc.numFmt=s.nf;
+    }
+  });
+  return wb.xlsx.writeBuffer();
+}
+let dlP=null;
+function getDownloads(){try{if(!window.claude||typeof window.claude.use!=='function')return Promise.resolve(null);dlP=dlP||window.claude.use('downloads');return dlP}catch(e){return Promise.resolve(null)}}
+let saving=false;
+async function save(){
+  commitIfEditing();
+  if(saving)return;
+  if(!window.ExcelJS){toast('Excelを書き出す部品が読み込めていません。少し待ってからお試しください',5000);return}
+  let name=$('#fname').value.trim()||'マス目帳';name=name.replace(/\.(xlsx?|csv)$/i,'')+'.xlsx';
+  saving=true;
+  try{
+    const dl=await getDownloads();
+    const buf=await toXlsx();
+    const blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    if(dl){await dl.save({filename:name,data:blob})}
+    else{const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+    toast('「'+name+'」を保存しました');
+  }catch(e){
+    const c=e&&e.code;
+    toast(c==='declined'?'保存をやめました':c==='rate_limited'?'保存の確認がすでに出ています':c==='unavailable'||c==='not_granted'?'この表示では保存できません。claude.ai で開いてください':'保存できませんでした',5000);
+  }finally{saving=false;focusGrid()}
+}
+$('#openBtn').addEventListener('click',()=>$('#fileIn').click());
+$('#fileIn').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';openFile(f)});
+$('#saveBtn').addEventListener('click',save);
+
+/* drag & drop */
+let dropEl=null,dragDepth=0;
+window.addEventListener('dragenter',e=>{if(!e.dataTransfer||![...e.dataTransfer.types].includes('Files'))return;e.preventDefault();dragDepth++;if(!dropEl){dropEl=document.createElement('div');dropEl.className='drop';dropEl.innerHTML='<div>ここにファイルを離すと開きます（.xlsx / .csv）</div>';document.body.appendChild(dropEl)}});
+window.addEventListener('dragover',e=>{if(dropEl)e.preventDefault()});
+window.addEventListener('dragleave',()=>{dragDepth--;if(dragDepth<=0&&dropEl){dropEl.remove();dropEl=null;dragDepth=0}});
+window.addEventListener('drop',e=>{if(!dropEl)return;e.preventDefault();dropEl.remove();dropEl=null;dragDepth=0;const f=e.dataTransfer.files[0];openFile(f)});
+
+/* ---------- banner / toast ---------- */
+function hideBanner(onlyIfSample){const b=$('#banner');if(!b.hidden){b.hidden=true;placeEditor()}}
+$('#bannerX').addEventListener('click',()=>{hideBanner();focusGrid()});
+$('#blankBtn').addEventListener('click',()=>{pushUndo();book={sheets:[newSheet('Sheet1')],active:0};act={r:0,c:0};ext={r:0,c:0};astCache.clear();$('#fname').value='マス目帳.xlsx';hideBanner();rebuild();toast('まっさらにしました（戻すと前の表に戻ります）');focusGrid()});
+let toastT=null;
+function toast(msg,ms){let t=$('.toast');if(!t){t=document.createElement('div');t.className='toast';t.setAttribute('role','status');document.body.appendChild(t)}t.textContent=msg;t.style.opacity='1';clearTimeout(toastT);toastT=setTimeout(()=>{t.style.opacity='0';setTimeout(()=>{if(t.style.opacity==='0')t.remove()},250)},ms||2400)}
+
+/* ---------- sample ---------- */
+function sampleBook(){
+  const sh=newSheet('出費メモ');
+  const put=(a,raw,s)=>{const m=a.match(/^([A-Z]+)(\d+)$/);sh.cells[key(+m[2]-1,colIndex(m[1]))]={raw,s:s||{}}};
+  const H={b:1,bg:'#D3EFDD',al:'center'},N={nf:'#,##0'},T={b:1,nf:'#,##0'};
+  ['月','食費','日用品','遊び','合計'].forEach((t,i)=>put(colName(i)+'1',t,{...H}));
+  const data=[['7月',32400,5800,12000],['8月',29800,4200,18500],['9月',31200,6100,9800],['10月',30500,3900,15200]];
+  data.forEach((row,i)=>{const r=i+2;put('A'+r,row[0]);put('B'+r,String(row[1]),{...N});put('C'+r,String(row[2]),{...N});put('D'+r,String(row[3]),{...N});put('E'+r,'=SUM(B'+r+':D'+r+')',{...T})});
+  put('A7','4か月の合計',{b:1});['B','C','D','E'].forEach(c=>put(c+'7','=SUM('+c+'2:'+c+'5)',{...T,bg:'#FFE9A8'}));
+  put('A8','1か月の平均',{b:1});['B','C','D','E'].forEach(c=>put(c+'8','=AVERAGE('+c+'2:'+c+'5)',{...N}));
+  put('A9','使った割合',{b:1});['B','C','D','E'].forEach(c=>put(c+'9','='+c+'7/$E$7',{nf:'0.0%'}));
+  sh.colW={0:110,1:92,2:92,3:92,4:100};
+  return {sheets:[sh],active:0};
+}
+
+/* ---------- boot ---------- */
+book=sampleBook();
+act={r:1,c:1};ext={r:1,c:1};
+updateUndoBtns();rebuild();focusGrid();
+})();
+</script>
+
+</body>
+</html>
