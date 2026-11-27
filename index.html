@@ -162,7 +162,7 @@ button{cursor:pointer}
       <button class="btn primary" id="saveBtn" type="button">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5M4.8 7 8 10.2 11.2 7M3 12.5h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Excelで保存</button>
-      <input type="file" id="fileIn" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.xls" hidden>
+      <input type="file" id="fileIn" accept=".xlsx,.xlsm,.xls,.xlsb,.ods,.csv,.tsv,.txt" hidden>
     </div>
   </header>
 
@@ -221,7 +221,10 @@ button{cursor:pointer}
   </footer>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="lib/exceljs.min.js"></script>
+<script>window.ExcelJS||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"><\/script>')</script>
+<script src="lib/xlsx.full.min.js"></script>
+<script>window.XLSX||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script>')</script>
 <script>
 (function(){
 "use strict";
@@ -1109,19 +1112,62 @@ async function readText(file){
   try{return new TextDecoder('utf-8',{fatal:true}).decode(buf).replace(/^﻿/,'')}
   catch(e){return new TextDecoder('shift_jis').decode(buf)}
 }
+function sjsColor(c){return c&&typeof c.rgb==='string'&&/^[0-9A-Fa-f]{6,8}$/.test(c.rgb)?'#'+c.rgb.slice(-6).toUpperCase():null}
+function fromSheetJS(wb){
+  const sheets=[];
+  wb.SheetNames.forEach(nm=>{
+    const ws=wb.Sheets[nm];const sh=newSheet(String(nm).slice(0,31));let maxR=0,maxC=0;
+    if(ws){for(const a in ws){
+      if(a[0]==='!')continue;
+      let rc;try{rc=XLSX.utils.decode_cell(a)}catch(e){continue}
+      const cell=ws[a];const r=rc.r,c=rc.c;let raw='',cr;
+      try{
+        if(cell.f){raw='='+String(cell.f).replace(/_xlfn\./gi,'');if(cell.t==='e')cr=E(cell.w||'#VALUE!');else if(cell.v!==undefined)cr=cell.v}
+        else if(cell.t==='n')raw=String(cell.v);
+        else if(cell.t==='b')raw=cell.v?'TRUE':'FALSE';
+        else if(cell.t==='d')raw=cell.v instanceof Date?fmtDate(cell.v):String(cell.w||cell.v);
+        else if(cell.t==='e')raw=cell.w||'#VALUE!';
+        else if(cell.v!=null)raw=String(cell.v);
+      }catch(e){raw=cell.w!=null?String(cell.w):''}
+      const s={};
+      if(cell.z&&typeof cell.z==='string'&&!/^general$/i.test(cell.z))s.nf=cell.z;
+      try{const st=cell.s||{};if(st.patternType==='solid'){const bc=sjsColor(st.fgColor);if(bc&&bc!=='#FFFFFF')s.bg=bc}}catch(e){}
+      if(raw!==''||Object.keys(s).length){const o={raw,s};if(cr!==undefined)o.cr=cr;sh.cells[key(r,c)]=o;maxR=Math.max(maxR,r);maxC=Math.max(maxC,c)}
+    }
+    try{(ws['!cols']||[]).forEach((col,i)=>{if(!col)return;const px=col.wpx||(col.wch?col.wch*7+5:col.width?col.width*7+5:0);if(px)sh.colW[i]=Math.round(Math.min(600,Math.max(32,px)))})}catch(e){}}
+    sh.rows=Math.max(ROWS0,maxR+21);sh.cols=Math.max(COLS0,maxC+3);
+    sheets.push(sh);
+  });
+  if(!sheets.length)sheets.push(newSheet('Sheet1'));
+  return {sheets,active:0};
+}
+function waitFor(name,ms){return new Promise(res=>{const t0=Date.now();(function chk(){if(window[name])return res(true);if(Date.now()-t0>ms)return res(false);setTimeout(chk,150)})()})}
+function isEncrypted(buf){const b=new Uint8Array(buf,0,Math.min(8,buf.byteLength));return b.length>=4&&b[0]===0xD0&&b[1]===0xCF&&b[2]===0x11&&b[3]===0xE0}
+async function readWorkbook(buf,ext){
+  // 1) ExcelJS keeps colors and fonts best, but only reads .xlsx and fails on some files
+  if((ext==='xlsx'||ext==='xlsm')&&!isEncrypted(buf)&&await waitFor('ExcelJS',4000)){
+    try{const wb=new ExcelJS.Workbook();await wb.xlsx.load(buf.slice(0));return fromExcel(wb)}catch(e){console.warn('ExcelJS failed, trying SheetJS',String(e&&e.stack||e))}
+  }
+  // 2) SheetJS reads almost anything (.xls, .xlsb, .ods, files with images, etc.)
+  if(!await waitFor('XLSX',6000))throw {code:'nolib'};
+  let wb;
+  try{wb=XLSX.read(new Uint8Array(buf),{type:'array',cellFormula:true,cellNF:true,cellStyles:true,cellDates:false})}
+  catch(e){const m=String(e&&e.message||e);throw {code:/password|encrypt/i.test(m)||((ext==='xlsx'||ext==='xlsm')&&isEncrypted(buf))?'password':'broken'}}
+  return fromSheetJS(wb);
+}
 async function openFile(file){
   if(!file)return;
   commitIfEditing();
-  const name=file.name,ext=(name.split('.').pop()||'').toLowerCase();
-  if(ext==='xls'){toast('古い形式（.xls）は開けません。Excelで「.xlsx」形式で保存し直してから開いてください',6000);return}
-  if(!['xlsx','xlsm','csv','tsv','txt'].includes(ext)){toast('開けるのは .xlsx と .csv のファイルです',5000);return}
+  const name=file.name,fext=(name.split('.').pop()||'').toLowerCase();
+  const BOOK=['xlsx','xlsm','xls','xlsb','ods'];
+  if(!BOOK.includes(fext)&&!['csv','tsv','txt'].includes(fext)){toast('開けるのはExcelファイル（.xlsx / .xls）とCSVファイルです',5000);return}
   const before=snap();
   try{
-    if(ext==='xlsx'||ext==='xlsm'){
-      if(!window.ExcelJS){toast('Excelを読む部品が読み込めていません。少し待ってからもう一度お試しください',5000);return}
-      const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());book=fromExcel(wb);
+    if(BOOK.includes(fext)){
+      toast('「'+name+'」を読み込んでいます…',20000);
+      book=await readWorkbook(await file.arrayBuffer(),fext);
     }else{
-      const text=await readText(file);const d=ext==='tsv'||(ext==='txt'&&text.includes('\t'))?'\t':',';
+      const text=await readText(file);const d=fext==='tsv'||(fext==='txt'&&text.includes('\t'))?'\t':',';
       const rows=parseCSV(text,d);const sh=newSheet(name.replace(/\.[^.]+$/,'').slice(0,31)||'Sheet1');
       rows.forEach((row,r)=>row.forEach((v,c)=>{if(v!=='')setRaw(r,c,v,sh)}));
       sh.rows=Math.max(ROWS0,rows.length+20);sh.cols=Math.max(COLS0,Math.max(0,...rows.map(r=>r.length))+2);
@@ -1129,10 +1175,17 @@ async function openFile(file){
     }
     undoStack.push(before);redoStack=[];updateUndoBtns();
     astCache.clear();act={r:0,c:0};ext={r:0,c:0};
-    $('#fname').value=name.replace(/\.(xlsm|csv|tsv|txt)$/i,'.xlsx');
+    $('#fname').value=name.replace(/\.(xlsm|xlsb|xls|ods|csv|tsv|txt)$/i,'.xlsx');
     hideBanner(false);rebuild();wrap.scrollTop=0;wrap.scrollLeft=0;
     toast('「'+name+'」を開きました（戻すと前の表に戻ります）',4000);
-  }catch(err){restore(before);toast('ファイルを開けませんでした。壊れていないか、パスワードが付いていないか確認してください',6000)}
+  }catch(err){
+    console.error('open failed',err);
+    restore(before);
+    const c=err&&err.code;
+    toast(c==='password'?'パスワード付きのファイルは開けません。Excelでパスワードを外して保存し直してから開いてください'
+      :c==='nolib'?'Excelを読む部品が読み込めませんでした。ネットにつながっているか確認して、ページを再読み込みしてください'
+      :'このファイルは開けませんでした。Excelで開いて「名前を付けて保存」→「Excelブック（.xlsx）」で保存し直すと開けることがあります',8000);
+  }
   focusGrid();
 }
 function safeName(n,used){let s=String(n).replace(/[\[\]:*?\/\\]/g,'').slice(0,31)||'Sheet';let b=s,i=2;while(used.has(s.toLowerCase())){s=(b.slice(0,28)+'('+i+')');i++}used.add(s.toLowerCase());return s}
@@ -1185,7 +1238,7 @@ $('#saveBtn').addEventListener('click',save);
 
 /* drag & drop */
 let dropEl=null,dragDepth=0;
-window.addEventListener('dragenter',e=>{if(!e.dataTransfer||![...e.dataTransfer.types].includes('Files'))return;e.preventDefault();dragDepth++;if(!dropEl){dropEl=document.createElement('div');dropEl.className='drop';dropEl.innerHTML='<div>ここにファイルを離すと開きます（.xlsx / .csv）</div>';document.body.appendChild(dropEl)}});
+window.addEventListener('dragenter',e=>{if(!e.dataTransfer||![...e.dataTransfer.types].includes('Files'))return;e.preventDefault();dragDepth++;if(!dropEl){dropEl=document.createElement('div');dropEl.className='drop';dropEl.innerHTML='<div>ここにファイルを離すと開きます（.xlsx / .xls / .csv）</div>';document.body.appendChild(dropEl)}});
 window.addEventListener('dragover',e=>{if(dropEl)e.preventDefault()});
 window.addEventListener('dragleave',()=>{dragDepth--;if(dragDepth<=0&&dropEl){dropEl.remove();dropEl=null;dragDepth=0}});
 window.addEventListener('drop',e=>{if(!dropEl)return;e.preventDefault();dropEl.remove();dropEl=null;dragDepth=0;const f=e.dataTransfer.files[0];openFile(f)});
